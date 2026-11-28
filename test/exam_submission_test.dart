@@ -24,6 +24,11 @@ void main() {
   var secondType = 1;
   var failAfterWrite = false;
   var failSave = false;
+  var failSubmit = false;
+  var hasPrevious = false;
+  var resumeCalls = 0;
+  var attemptStatus = 0;
+  DateTime? deadline;
   Completer<void>? saving;
   setUp(() {
     previous = ItClassApi.instance;
@@ -35,6 +40,11 @@ void main() {
     overlappingWrites = false;
     secondType = 1;
     failSave = false;
+    failSubmit = false;
+    hasPrevious = false;
+    resumeCalls = 0;
+    attemptStatus = 0;
+    deadline = null;
     failAfterWrite = false;
     saving = null;
     ItClassSession.current = AuthSession.fromJson({
@@ -68,15 +78,27 @@ void main() {
                 'alwaysAvailable': true,
                 'durationMinutes': 0,
                 'maxAttempts': 0,
+                if (hasPrevious) 'latestAttemptId': 1,
+                if (hasPrevious) 'latestAttemptStatus': 0,
+                'latestAttemptDeadlineTime': deadline?.millisecondsSinceEpoch,
               },
             ],
             'total': 1,
           });
+        case 'exam/attempt':
         case 'exam/start':
+          if (path == 'exam/attempt') {
+            resumeCalls++;
+            if (deadline != null && !DateTime.now().isBefore(deadline!)) {
+              attemptStatus = 30;
+            }
+          }
           return ok({
             'attemptId': 1,
             'examId': 1,
-            'status': 0,
+            'status': attemptStatus,
+            'autoSubmitted': attemptStatus == 30,
+            'deadlineTime': deadline?.millisecondsSinceEpoch,
             'questions': [
               for (final id in [11, 12])
                 {
@@ -109,6 +131,7 @@ void main() {
           if (failAfterWrite) return ok(null, code: 500);
           return ok(true);
         case 'exam/submit':
+          if (failSubmit) return ok(null, code: 500);
           final body = Map<String, dynamic>.from(jsonDecode(r.body));
           for (final answer in body['answers']) {
             expect(saved[answer['paperQuestionId']], answer['answerContent']);
@@ -149,7 +172,16 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: StudentHomePage()));
     await t.pumpAndSettle();
     await tap(t, find.text('テスト').first);
-    await tap(t, find.text('テスト開始'));
+    await tap(
+      t,
+      find.text(
+        hasPrevious
+            ? deadline != null && !DateTime.now().isBefore(deadline!)
+                  ? '前回の提出結果を確認'
+                  : '前回の続きから受験'
+            : 'テスト開始',
+      ),
+    );
   }
 
   Finder card(int id) =>
@@ -161,6 +193,110 @@ void main() {
     expect(find.text(warning).hitTestable(), findsOneWidget);
     expect(submitted, isEmpty);
   }
+
+  testWidgets(
+    'one pending save never disables other questions or changing the answer',
+    (t) async {
+      await mount(t);
+      saving = Completer<void>();
+      await choose(t, 11);
+      expect(find.text('自動保存済み'), findsNothing);
+      expect(find.text('保存中…'), findsNothing);
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .every((tile) => tile.onChanged != null),
+        isTrue,
+      );
+      await choose(t, 12, key: 'B');
+      await choose(t, 11, key: 'B');
+      saving!.complete();
+      await t.pumpAndSettle();
+      expect(saved, {11: 'B', 12: 'B'});
+    },
+  );
+
+  testWidgets(
+    'unexpired previous attempt resumes saved answers and remains editable',
+    (t) async {
+      hasPrevious = true;
+      deadline = DateTime.now().add(const Duration(minutes: 10));
+      saved[11] = 'A';
+      await mount(t);
+      expect(resumeCalls, 1);
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .where((tile) => tile.value == true),
+        hasLength(1),
+      );
+      await choose(t, 12, key: 'B');
+      expect(saved, {11: 'A', 12: 'B'});
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'expired partial attempt automatically finalizes without missing-answer validation',
+    (t) async {
+      deadline = DateTime.now().subtract(const Duration(minutes: 1));
+      saved[11] = 'A';
+      await mount(t);
+      expect(resumeCalls, 1);
+      expect(
+        submitted,
+        isEmpty,
+      ); // status check uses the server's saved answers
+      expect(writes, isEmpty);
+      expect(find.text(warning), findsNothing);
+      expect(find.textContaining('保存済みの回答を自動提出しました'), findsOneWidget);
+      expect(find.text('もう一度受験する'), findsOneWidget);
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .every((tile) => tile.onChanged == null),
+        isTrue,
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'stale resume button opens the completed previous attempt instead of starting another',
+    (t) async {
+      hasPrevious = true;
+      deadline = DateTime.now().subtract(const Duration(minutes: 1));
+      saved[11] = 'B';
+      await mount(t);
+      expect(resumeCalls, 1);
+      expect(find.text('もう一度受験する'), findsOneWidget);
+      expect(writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('submit failure still shows a toast and permits retry', (
+    t,
+  ) async {
+    await mount(t);
+    await choose(t, 11);
+    await choose(t, 12);
+    failSubmit = true;
+    await tap(t, find.text('テストを提出'));
+    expect(
+      find
+          .descendant(
+            of: find.byType(SnackBar),
+            matching: find.textContaining('提出に失敗しました'),
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(submitted, isEmpty);
+    failSubmit = false;
+    await tap(t, find.text('テストを提出'));
+    expect(submitted, hasLength(1));
+  });
 
   testWidgets(
     'selections auto-save; missing answers warn; final choice submits',
@@ -276,7 +412,13 @@ void main() {
       await choose(t, 12, key: 'B');
       await t.pumpWidget(const SizedBox());
       await mount(t);
-      expect(find.text('自動保存済み'), findsNWidgets(2));
+      expect(find.text('自動保存済み'), findsNothing);
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .where((tile) => tile.value == true),
+        hasLength(2),
+      );
       await choose(t, 11, key: 'B');
       await tap(t, find.text('テストを提出'));
       expect(saved, {11: 'B', 12: 'B'});

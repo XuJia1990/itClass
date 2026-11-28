@@ -67,7 +67,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
   final Map<String, double> _videoProgress = {};
   _ExamAnswerAutosaver? _examAutosave;
   Map<int, String> get _examAnswers => _examAutosave?.answers ?? const {};
-  Map<int, String> get _savedExamAnswers => _examAutosave?.saved ?? const {};
   DateTime? _examDeadline;
   bool _examSubmitting = false;
   bool _examSubmitted = false;
@@ -1102,16 +1101,34 @@ class _StudentHomePageState extends State<StudentHomePage> {
               children: [
                 _InlineNotice(
                   tone: _NoticeTone.warning,
-                  title: _examError == null ? 'テストを開始してください' : 'テストを開始できません',
+                  title: _examError != null
+                      ? 'テストを開始できません'
+                      : selectedExam.previousAttemptExpired
+                      ? '前回のテストは制限時間が終了しました'
+                      : selectedExam.hasUnfinishedAttempt
+                      ? '受験中のテストがあります'
+                      : 'テストを開始してください',
                   message:
                       _examError ??
-                      '${_examLimitsLabel(selectedExam)}。開始ボタンを押すと問題を読み込みます。',
+                      (selectedExam.previousAttemptExpired
+                          ? '保存済みの回答で自動提出されます。未回答の問題は0点になります。'
+                          : selectedExam.hasUnfinishedAttempt
+                          ? '前回の回答と残り時間を引き継いで再開できます。'
+                          : '${_examLimitsLabel(selectedExam)}。開始ボタンを押すと問題を読み込みます。'),
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: _loadSelectedExam,
                   icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(_examError == null ? 'テスト開始' : '再試行'),
+                  label: Text(
+                    _examError != null
+                        ? '再試行'
+                        : selectedExam.previousAttemptExpired
+                        ? '前回の提出結果を確認'
+                        : selectedExam.hasUnfinishedAttempt
+                        ? '前回の続きから受験'
+                        : 'テスト開始',
+                  ),
                 ),
               ],
             ),
@@ -1126,9 +1143,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
           '${_examDeadline == null ? '時間制限なし' : '制限時間あり'} · ${selectedExam.maxAttempts == 0 ? '回数制限なし' : '${selectedExam.maxAttempts}回まで'}',
       questions: _apiExamQuestions,
       answers: _examAnswers,
-      savedAnswers: _savedExamAnswers,
-      savingAnswers: _examAutosave?.saving ?? const {},
-      failedAnswers: _examAutosave?.failed ?? const {},
       deadline: _examDeadline,
       submitting: _examSubmitting,
       submitted: _examSubmitted,
@@ -1136,10 +1150,11 @@ class _StudentHomePageState extends State<StudentHomePage> {
       error: _examError,
       onChanged: (index, answer) => _examAutosave?.change(index, answer),
       onSubmit: () => unawaited(_submitSelectedExam()),
+      onExpire: () => unawaited(_checkExpiredExam()),
       onRefreshResult: () => unawaited(_refreshExamResult()),
       onRetake: () {
         setState(() => _loadedExamId = null);
-        unawaited(_loadSelectedExam());
+        unawaited(_loadSelectedExam(retake: true));
       },
     );
   }
@@ -1285,6 +1300,10 @@ class _StudentHomePageState extends State<StudentHomePage> {
     if (attemptId == null || _examSubmitting || _examSubmitted) {
       return;
     }
+    if (_examDeadline != null && !DateTime.now().isBefore(_examDeadline!)) {
+      await _checkExpiredExam();
+      return;
+    }
     final questions = List<ExamQuestion>.of(_apiExamQuestions);
     if (questions.isEmpty ||
         questions.indexed.any(
@@ -1340,6 +1359,57 @@ class _StudentHomePageState extends State<StudentHomePage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted && attemptId == _examAttemptId) {
+        setState(() => _examSubmitting = false);
+      }
+    }
+  }
+
+  void _showExamTimeoutToast() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('制限時間が終了したため、保存済みの回答を自動提出しました。未回答の問題は0点になります。'),
+          duration: Duration(seconds: 6),
+        ),
+      );
+  }
+
+  Future<void> _checkExpiredExam() async {
+    final attemptId = _examAttemptId;
+    if (attemptId == null || _examSubmitting || _examSubmitted) return;
+    setState(() => _examSubmitting = true);
+    try {
+      // The server submits persisted answers only, including when this tab was
+      // suspended. Never send unsaved drafts after the deadline.
+      final attempt = await ItClassApi.instance.resumeExam(attemptId);
+      if (!mounted || attemptId != _examAttemptId) return;
+      if (attempt.status != 0) {
+        setState(() {
+          _examSubmitted = true;
+          _examAutosave?.dispose();
+          _apiExamQuestions = attempt.questions;
+          _examAutosave = _ExamAnswerAutosaver(
+            attempt: attempt,
+            onChanged: () {},
+          );
+          _examError = null;
+        });
+        if (attempt.autoSubmitted) _showExamTimeoutToast();
+        await _refreshExamResult();
+      }
+    } catch (_) {
+      if (!mounted || attemptId != _examAttemptId) return;
+      const message = '提出状況を確認できませんでした。通信状況を確認して、もう一度お試しください。';
+      final firstFailure = _examError != message;
+      setState(() => _examError = message);
+      if (firstFailure) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text(message)));
+      }
     } finally {
       if (mounted && attemptId == _examAttemptId) {
         setState(() => _examSubmitting = false);
@@ -1562,7 +1632,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
     });
   }
 
-  Future<void> _loadSelectedExam() async {
+  Future<void> _loadSelectedExam({bool retake = false}) async {
     if (_apiExams.isEmpty) return;
     final examIndex = _selectedExamLesson.clamp(0, _apiExams.length - 1);
     final exam = _apiExams[examIndex];
@@ -1576,7 +1646,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
       _examError = null;
     });
     try {
-      final attempt = await ItClassApi.instance.startExam(exam.id);
+      final attempt = !retake && exam.hasUnfinishedAttempt
+          ? await ItClassApi.instance.resumeExam(exam.latestAttemptId!)
+          : await ItClassApi.instance.startExam(exam.id);
       if (!mounted || _loadingExamId != exam.id) return;
       setState(() {
         _examAttemptId = attempt.attemptId;
@@ -1584,7 +1656,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         _apiExamQuestions = attempt.questions;
         _examResult = null;
         _examDeadline = attempt.deadlineTime;
-        _examSubmitted = false;
+        _examSubmitted = attempt.status != 0;
         _examSubmitting = false;
         _examAutosave?.dispose();
         _examAutosave = _ExamAnswerAutosaver(
@@ -1594,6 +1666,10 @@ class _StudentHomePageState extends State<StudentHomePage> {
           },
         );
       });
+      if (_examSubmitted) {
+        if (attempt.autoSubmitted) _showExamTimeoutToast();
+        await _refreshExamResult();
+      }
     } catch (error) {
       if (!mounted || _loadingExamId != exam.id) return;
       final message = 'テスト開始に失敗しました：${userFacingError(error)}';
@@ -2077,9 +2153,6 @@ class _StudentExamWorkspace extends StatefulWidget {
     required this.limitsLabel,
     required this.questions,
     required this.answers,
-    required this.savedAnswers,
-    required this.savingAnswers,
-    required this.failedAnswers,
     required this.deadline,
     required this.submitting,
     required this.submitted,
@@ -2087,6 +2160,7 @@ class _StudentExamWorkspace extends StatefulWidget {
     required this.error,
     required this.onChanged,
     required this.onSubmit,
+    required this.onExpire,
     required this.onRefreshResult,
     required this.onRetake,
   });
@@ -2095,9 +2169,6 @@ class _StudentExamWorkspace extends StatefulWidget {
   final String limitsLabel;
   final List<ExamQuestion> questions;
   final Map<int, String> answers;
-  final Map<int, String> savedAnswers;
-  final Set<int> savingAnswers;
-  final Set<int> failedAnswers;
   final DateTime? deadline;
   final bool submitting;
   final bool submitted;
@@ -2105,6 +2176,7 @@ class _StudentExamWorkspace extends StatefulWidget {
   final String? error;
   final void Function(int index, String answer) onChanged;
   final VoidCallback onSubmit;
+  final VoidCallback onExpire;
   final VoidCallback onRefreshResult;
   final VoidCallback onRetake;
 
@@ -2114,6 +2186,7 @@ class _StudentExamWorkspace extends StatefulWidget {
 
 class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
   Timer? _timer;
+  DateTime? _lastExpiryCheck;
 
   @override
   void initState() {
@@ -2133,11 +2206,23 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
   void _syncTimer() {
     _timer?.cancel();
     if (widget.deadline == null || widget.submitted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkExpiry());
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       setState(() {});
-      if (_expired) timer.cancel();
+      _checkExpiry();
     });
+  }
+
+  void _checkExpiry() {
+    if (!mounted || !_expired || widget.submitted || widget.submitting) return;
+    final now = DateTime.now();
+    if (_lastExpiryCheck != null &&
+        now.difference(_lastExpiryCheck!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastExpiryCheck = now;
+    widget.onExpire();
   }
 
   @override
@@ -2191,7 +2276,7 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
         ),
         if (widget.deadline != null && !widget.submitted) ...[
           const SizedBox(height: 12),
-          Text(_expired ? '制限時間が終了しました。保存済みの回答を提出できます。' : _timeLabel),
+          Text(_expired ? '制限時間が終了しました。自動提出の結果を確認しています。' : _timeLabel),
         ],
         if (widget.error != null) ...[
           const SizedBox(height: 12),
@@ -2229,12 +2314,26 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
             '回答済み ${widget.questions.indexed.where((entry) => _examAnswerIsAnswered(entry.$2, widget.answers[entry.$1])).length} / ${widget.questions.length}問',
           ),
           const SizedBox(height: 8),
-          const Text('回答は自動で保存されます。提出するまでは変更できます。'),
+          Text(
+            _expired
+                ? '制限時間が終了しました。未回答の問題は0点として自動提出されます。'
+                : '回答は自動で保存されます。提出するまでは変更できます。',
+          ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: widget.submitting ? null : widget.onSubmit,
+            onPressed: widget.submitting
+                ? null
+                : _expired
+                ? widget.onExpire
+                : widget.onSubmit,
             icon: const Icon(Icons.send_outlined),
-            label: Text(widget.submitting ? '提出中…' : 'テストを提出'),
+            label: Text(
+              widget.submitting
+                  ? '提出中…'
+                  : _expired
+                  ? '提出状況を再確認'
+                  : 'テストを提出',
+            ),
           ),
         ],
       ],
@@ -2245,10 +2344,6 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
     final question = widget.questions[index];
     final answer = widget.answers[index] ?? '';
     final selected = _selectedKeys(answer);
-    final saved =
-        _examAnswerIsAnswered(question, answer) &&
-        answer == widget.savedAnswers[index];
-    final saving = widget.savingAnswers.contains(index);
     final feedback = widget.result?.answerFor(question.paperQuestionId);
     return Card(
       child: Padding(
@@ -2310,23 +2405,6 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
                 ),
                 onChanged: (value) => widget.onChanged(index, value),
               ),
-            if (!widget.submitted &&
-                (saved || saving || widget.failedAnswers.contains(index))) ...[
-              const SizedBox(height: 8),
-              Text(
-                saving
-                    ? '保存中…'
-                    : widget.failedAnswers.contains(index)
-                    ? '保存できませんでした。提出時に再試行します。'
-                    : '自動保存済み',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: widget.failedAnswers.contains(index)
-                      ? _AppPalette.coral
-                      : _AppPalette.muted,
-                ),
-              ),
-            ],
             if (feedback != null && widget.result!.answersVisible) ...[
               const SizedBox(height: 12),
               Text('参考回答：${feedback.referenceAnswer}'),

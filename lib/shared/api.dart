@@ -294,6 +294,8 @@ class SchoolExamSummary {
     this.programmingLanguage = '',
     this.classroomId,
     this.ownerTeacherName = '',
+    this.latestAttemptStatus,
+    this.latestAttemptDeadlineTime,
   });
 
   factory SchoolExamSummary.fromJson(Map<String, dynamic> json) {
@@ -302,6 +304,8 @@ class SchoolExamSummary {
       title: _asString(json['title'], fallback: 'Exam'),
       description: _asString(json['description']),
       latestAttemptId: _asInt(json['latestAttemptId']),
+      latestAttemptStatus: _asInt(json['latestAttemptStatus']),
+      latestAttemptDeadlineTime: _asDateTime(json['latestAttemptDeadlineTime']),
       latestScore: _asInt(json['latestScore']),
       status: _asInt(json['status']) ?? 0,
       startTime: _asDateTime(json['startTime']),
@@ -322,6 +326,14 @@ class SchoolExamSummary {
   final String title;
   final String description;
   final int? latestAttemptId;
+  final int? latestAttemptStatus;
+  final DateTime? latestAttemptDeadlineTime;
+  bool get hasUnfinishedAttempt =>
+      latestAttemptId != null && latestAttemptStatus == 0;
+  bool get previousAttemptExpired =>
+      hasUnfinishedAttempt &&
+      latestAttemptDeadlineTime != null &&
+      !DateTime.now().isBefore(latestAttemptDeadlineTime!);
   final int? latestScore;
   final int status;
   final DateTime? startTime;
@@ -476,6 +488,8 @@ class ExamAttemptPayload {
     required this.examTitle,
     required this.questions,
     this.deadlineTime,
+    this.status = 0,
+    this.autoSubmitted = false,
   });
 
   factory ExamAttemptPayload.fromJson(Map<String, dynamic> json) {
@@ -483,6 +497,8 @@ class ExamAttemptPayload {
       attemptId: _asInt(json['attemptId']) ?? 0,
       examTitle: _asString(json['examTitle'], fallback: 'Exam'),
       deadlineTime: _asDateTime(json['deadlineTime']),
+      status: _asInt(json['status']) ?? 0,
+      autoSubmitted: json['autoSubmitted'] == true,
       questions: _asList(
         json['questions'],
       ).map((item) => _examQuestionFromJson(_asMap(item))).toList(),
@@ -493,6 +509,8 @@ class ExamAttemptPayload {
   final String examTitle;
   final List<ExamQuestion> questions;
   final DateTime? deadlineTime;
+  final int status;
+  final bool autoSubmitted;
 }
 
 class ItClassApi {
@@ -944,6 +962,14 @@ class ItClassApi {
     final data = await _post<Map<String, dynamic>>(
       '/school/exam/start',
       query: {'examId': '$examId'},
+    );
+    return ExamAttemptPayload.fromJson(data);
+  }
+
+  Future<ExamAttemptPayload> resumeExam(int attemptId) async {
+    final data = await _get<Map<String, dynamic>>(
+      '/school/exam/attempt',
+      query: {'attemptId': '$attemptId'},
     );
     return ExamAttemptPayload.fromJson(data);
   }

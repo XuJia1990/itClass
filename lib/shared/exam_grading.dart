@@ -732,7 +732,6 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
   ExamResult? _result;
   _ExamAnswerAutosaver? _autosave;
   Map<int, String> get _answers => _autosave?.answers ?? const {};
-  Map<int, String> get _saved => _autosave?.saved ?? const {};
   bool _busy = false;
   bool _submitted = false;
   String? _error;
@@ -752,7 +751,7 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
       if (mounted) {
         setState(() {
           _attempt = attempt;
-          _submitted = false;
+          _submitted = attempt.status != 0;
           _result = null;
           _autosave?.dispose();
           _autosave = _ExamAnswerAutosaver(
@@ -762,6 +761,7 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
             },
           );
         });
+        if (_submitted) await _refreshResult();
       }
     } catch (error) {
       if (mounted) setState(() => _error = userFacingError(error));
@@ -792,6 +792,11 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
 
   Future<void> _submit() async {
     if (_busy || _submitted || _attempt == null) return;
+    if (_attempt!.deadlineTime != null &&
+        !DateTime.now().isBefore(_attempt!.deadlineTime!)) {
+      await _checkExpiry();
+      return;
+    }
     if (_attempt!.questions.isEmpty ||
         _attempt!.questions.indexed.any(
           (entry) => !_examAnswerIsAnswered(entry.$2, _answers[entry.$1]),
@@ -825,6 +830,28 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
       await _refreshResult();
     } catch (error) {
       if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkExpiry() async {
+    if (_busy || _submitted || _attempt == null) return;
+    setState(() => _busy = true);
+    try {
+      final attempt = await ItClassApi.instance.resumeExam(_attempt!.attemptId);
+      if (!mounted) return;
+      if (attempt.status != 0) {
+        setState(() {
+          _attempt = attempt;
+          _submitted = true;
+          _autosave?.dispose();
+          _autosave = _ExamAnswerAutosaver(attempt: attempt, onChanged: () {});
+        });
+        await _refreshResult();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = '提出状況を確認できませんでした。もう一度お試しください。');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -869,13 +896,11 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
                 ),
               Expanded(
                 child: _StudentExamWorkspace(
+                  key: ValueKey(_attempt!.attemptId),
                   title: _attempt!.examTitle,
                   limitsLabel: '講師の試行',
                   questions: _attempt!.questions,
                   answers: _answers,
-                  savedAnswers: _saved,
-                  savingAnswers: _autosave?.saving ?? const {},
-                  failedAnswers: _autosave?.failed ?? const {},
                   deadline: _attempt!.deadlineTime,
                   submitting: _busy,
                   submitted: _submitted,
@@ -884,6 +909,7 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
                   onChanged: (index, answer) =>
                       _autosave?.change(index, answer),
                   onSubmit: () => unawaited(_submit()),
+                  onExpire: () => unawaited(_checkExpiry()),
                   onRefreshResult: () => unawaited(_refreshResult()),
                   onRetake: () => unawaited(_start()),
                 ),

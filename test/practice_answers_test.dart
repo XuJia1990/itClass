@@ -114,7 +114,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byType(DropdownButtonFormField<LearningMode>));
     await t.pumpAndSettle();
-    await t.tap(find.text('問題バンク').last);
+    await t.tap(find.text('練習').last);
     await t.pumpAndSettle();
   }
 

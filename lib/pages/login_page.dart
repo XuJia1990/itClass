@@ -55,7 +55,7 @@ class LoginPage extends StatelessWidget {
                                 children: [
                                   _FeatureChip('授業動画'),
                                   _FeatureChip('文書学習'),
-                                  _FeatureChip('問題バンク'),
+                                  _FeatureChip('練習'),
                                   _FeatureChip('テスト管理'),
                                   _FeatureChip('先生サポート'),
                                 ],

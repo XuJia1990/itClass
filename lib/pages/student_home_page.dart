@@ -421,7 +421,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
           DropdownMenuItem(value: LearningMode.document, child: Text('文書学習')),
           DropdownMenuItem(
             value: LearningMode.questionBank,
-            child: Text('問題バンク'),
+            child: Text('練習'),
           ),
         ],
         onChanged: (mode) {
@@ -1979,7 +1979,7 @@ String _learningModeLabel(LearningMode mode) {
     case LearningMode.document:
       return 'AI教室：文書学習';
     case LearningMode.questionBank:
-      return 'AI教室：問題バンク';
+      return 'AI教室：練習';
   }
 }
 

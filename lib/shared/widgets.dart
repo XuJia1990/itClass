@@ -2158,7 +2158,7 @@ class _PracticeQuestionBankWorkspaceState
     children: [
       const _SectionHeader(
         icon: Icons.account_tree_rounded,
-        title: '問題バンク',
+        title: '練習',
         subtitle: '各コースの学習内容に対応した練習問題です。',
       ),
       const SizedBox(height: 16),

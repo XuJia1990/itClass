@@ -24,6 +24,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
   String? _examLanguage;
   String? _teacherLanguage;
   bool _showExamHistory = false;
+  int? _examHistoryAttemptId;
+  bool _examTabChanging = false;
+  int _examLoadGeneration = 0;
   List<ExamQuestion> _apiExamQuestions = const [];
   List<StudentProfile> _chatContacts = const [];
   List<ResourceTeacher> _courseTeachers = const [];
@@ -49,7 +52,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
   int? _examAttemptId;
   int? _loadedExamId;
   int? _loadingExamId;
-  ExamResult? _examResult;
   String _aiWelcomeMessage = '';
   bool _aiAutoAnswerEnabled = true;
   String? _apiError;
@@ -548,8 +550,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
                 ButtonSegment(value: true, label: Text('成績履歴')),
               ],
               selected: {_showExamHistory},
-              onSelectionChanged: (values) =>
-                  setState(() => _showExamHistory = values.first),
+              onSelectionChanged: _examTabChanging || _examSubmitting
+                  ? null
+                  : (values) => unawaited(_switchExamTab(values.first)),
             ),
             const SizedBox(height: 12),
             if (!_showExamHistory)
@@ -557,16 +560,14 @@ class _StudentHomePageState extends State<StudentHomePage> {
                 if (_examMatches(_apiExams[i]))
                   _CompactListCard(
                     selected: _selectedExamLesson == i,
-                    title: _apiExams[i].title,
+                    title: _examDisplayTitle(_apiExams[i].title),
                     subtitle: [
                       _learningLanguageLabel(
                         _examProgrammingLanguage(_apiExams[i]),
                       ),
                       _apiExams[i].ownerTeacherName,
                     ].where((part) => part.trim().isNotEmpty).join(' · '),
-                    detail: _apiExams[i].latestScore == null
-                        ? _examLimitsLabel(_apiExams[i])
-                        : '最新 ${_apiExams[i].latestScore}点',
+                    detail: _examLimitsLabel(_apiExams[i]),
                     onTap: () => setState(() => _selectedExamLesson = i),
                   ),
             if (!_showExamHistory && !_apiExams.any(_examMatches))
@@ -747,8 +748,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
       case StudentSection.exam:
         if (_showExamHistory) {
           return _StudentExamHistoryWorkspace(
-            key: ValueKey(_examLanguage),
+            key: ValueKey((_examLanguage, _examHistoryAttemptId)),
             language: _examLanguage,
+            initialAttemptId: _examHistoryAttemptId,
           );
         }
         final usingApi = _apiExams.isNotEmpty;
@@ -1087,7 +1089,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         ),
       );
     }
-    if (_loadingExamId == selectedExam.id) {
+    if (_loadingExamId == selectedExam.id || _examTabChanging) {
       return const Center(child: CircularProgressIndicator());
     }
     if (_loadedExamId != selectedExam.id) {
@@ -1146,16 +1148,11 @@ class _StudentHomePageState extends State<StudentHomePage> {
       deadline: _examDeadline,
       submitting: _examSubmitting,
       submitted: _examSubmitted,
-      result: _examResult,
+      result: null,
       error: _examError,
       onChanged: (index, answer) => _examAutosave?.change(index, answer),
       onSubmit: () => unawaited(_submitSelectedExam()),
       onExpire: () => unawaited(_checkExpiredExam()),
-      onRefreshResult: () => unawaited(_refreshExamResult()),
-      onRetake: () {
-        setState(() => _loadedExamId = null);
-        unawaited(_loadSelectedExam(retake: true));
-      },
     );
   }
 
@@ -1279,12 +1276,10 @@ class _StudentHomePageState extends State<StudentHomePage> {
   }
 
   String? get _examProgressLabel {
-    if (_apiExams.isEmpty ||
+    if (_showExamHistory ||
+        _apiExams.isEmpty ||
         _loadedExamId != _apiExams[_selectedExamLesson].id) {
       return null;
-    }
-    if (_examResult?.passed != null) {
-      return '結果 ${_examResult!.totalScore.round()}点';
     }
     if (_examSubmitted) return '提出済み';
     final answeredCount = _apiExamQuestions.indexed
@@ -1338,7 +1333,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         writtenAnswers: answers,
       );
       if (!mounted || attemptId != _examAttemptId) return;
-      setState(() => _examSubmitted = true);
+      _openSubmittedExamHistory(attemptId);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -1347,7 +1342,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
             duration: Duration(seconds: 5),
           ),
         );
-      await _refreshExamResult();
     } catch (error) {
       if (!mounted || attemptId != _examAttemptId) return;
       final message = error is ApiException && error.code == 1004002055
@@ -1387,18 +1381,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
       final attempt = await ItClassApi.instance.resumeExam(attemptId);
       if (!mounted || attemptId != _examAttemptId) return;
       if (attempt.status != 0) {
-        setState(() {
-          _examSubmitted = true;
-          _examAutosave?.dispose();
-          _apiExamQuestions = attempt.questions;
-          _examAutosave = _ExamAnswerAutosaver(
-            attempt: attempt,
-            onChanged: () {},
-          );
-          _examError = null;
-        });
+        _openSubmittedExamHistory(attemptId);
         if (attempt.autoSubmitted) _showExamTimeoutToast();
-        await _refreshExamResult();
       }
     } catch (_) {
       if (!mounted || attemptId != _examAttemptId) return;
@@ -1417,22 +1401,55 @@ class _StudentHomePageState extends State<StudentHomePage> {
     }
   }
 
-  Future<void> _refreshExamResult() async {
-    final attemptId = _examAttemptId;
-    if (attemptId == null) return;
+  void _openSubmittedExamHistory(int attemptId) {
+    _examAutosave?.dispose();
+    setState(() {
+      _examSubmitted = true;
+      _examError = null;
+      _examHistoryAttemptId = attemptId;
+      _showExamHistory = true;
+    });
+  }
+
+  Future<void> _switchExamTab(bool history) async {
+    if (_examTabChanging || _examSubmitting) return;
+    setState(() => _examTabChanging = true);
     try {
-      final result = await ItClassApi.instance.examResult(attemptId);
-      if (!mounted || attemptId != _examAttemptId) return;
+      if (!_examSubmitted &&
+          _examAutosave != null &&
+          (_examDeadline == null || DateTime.now().isBefore(_examDeadline!))) {
+        if (!await _examAutosave!.flush()) {
+          throw const ApiException('回答を保存できませんでした。通信状況を確認して、もう一度お試しください。');
+        }
+      }
+      if (!mounted) return;
       setState(() {
-        _examResult = result;
-        _examError = null;
+        _showExamHistory = history;
+        _examHistoryAttemptId = null;
+        if (!history) {
+          ++_examLoadGeneration;
+          _examAutosave?.dispose();
+          _examAutosave = null;
+          _loadedExamId = null;
+          _loadingExamId = null;
+          _examAttemptId = null;
+          _examDeadline = null;
+          _apiExamQuestions = const [];
+          _examSubmitted = false;
+          _examError = null;
+        }
       });
+      // Reload the summary before offering start/resume. Returning to this tab
+      // never creates another attempt until the student presses the button.
+      if (!history) await _loadStudentData(section: StudentSection.exam);
     } catch (error) {
-      if (!mounted || attemptId != _examAttemptId) return;
-      setState(
-        () => _examError =
-            '提出済みです。採点結果はまだ取得できません。時間をおいて再確認してください。\n${userFacingError(error)}',
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(userFacingError(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _examTabChanging = false);
     }
   }
 
@@ -1547,8 +1564,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
           final index = exams.indexWhere((exam) => exam.id == selected?.id);
           _selectedExamLesson = index < 0 ? 0 : index;
         }),
-        if (section != null && _examSubmitted)
-          load('成績', _refreshExamResult, (_) {}),
       ],
       if (needs(StudentSection.askTeacher)) ...[
         _refreshTeacherDirectory(),
@@ -1625,6 +1640,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   void _changeExamLanguage(String? language) {
     setState(() {
       _examLanguage = language;
+      _examHistoryAttemptId = null;
       if (_examAttemptId == null || _examSubmitted) {
         final index = _apiExams.indexWhere(_examMatches);
         if (index >= 0) _selectedExamLesson = index;
@@ -1632,8 +1648,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
     });
   }
 
-  Future<void> _loadSelectedExam({bool retake = false}) async {
-    if (_apiExams.isEmpty) return;
+  Future<void> _loadSelectedExam() async {
+    if (_apiExams.isEmpty || _examTabChanging) return;
     final examIndex = _selectedExamLesson.clamp(0, _apiExams.length - 1);
     final exam = _apiExams[examIndex];
     if (!exam.isAvailable) {
@@ -1641,20 +1657,20 @@ class _StudentHomePageState extends State<StudentHomePage> {
       return;
     }
     if (_loadedExamId == exam.id || _loadingExamId == exam.id) return;
+    final generation = ++_examLoadGeneration;
     setState(() {
       _loadingExamId = exam.id;
       _examError = null;
     });
     try {
-      final attempt = !retake && exam.hasUnfinishedAttempt
+      final attempt = exam.hasUnfinishedAttempt
           ? await ItClassApi.instance.resumeExam(exam.latestAttemptId!)
           : await ItClassApi.instance.startExam(exam.id);
-      if (!mounted || _loadingExamId != exam.id) return;
+      if (!mounted || generation != _examLoadGeneration) return;
       setState(() {
         _examAttemptId = attempt.attemptId;
         _loadedExamId = exam.id;
         _apiExamQuestions = attempt.questions;
-        _examResult = null;
         _examDeadline = attempt.deadlineTime;
         _examSubmitted = attempt.status != 0;
         _examSubmitting = false;
@@ -1667,18 +1683,18 @@ class _StudentHomePageState extends State<StudentHomePage> {
         );
       });
       if (_examSubmitted) {
+        _openSubmittedExamHistory(attempt.attemptId);
         if (attempt.autoSubmitted) _showExamTimeoutToast();
-        await _refreshExamResult();
       }
     } catch (error) {
-      if (!mounted || _loadingExamId != exam.id) return;
+      if (!mounted || generation != _examLoadGeneration) return;
       final message = 'テスト開始に失敗しました：${userFacingError(error)}';
       setState(() => _examError = message);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message)));
     } finally {
-      if (mounted && _loadingExamId == exam.id) {
+      if (mounted && generation == _examLoadGeneration) {
         setState(() => _loadingExamId = null);
       }
     }
@@ -2161,8 +2177,6 @@ class _StudentExamWorkspace extends StatefulWidget {
     required this.onChanged,
     required this.onSubmit,
     required this.onExpire,
-    required this.onRefreshResult,
-    required this.onRetake,
   });
 
   final String title;
@@ -2177,8 +2191,6 @@ class _StudentExamWorkspace extends StatefulWidget {
   final void Function(int index, String answer) onChanged;
   final VoidCallback onSubmit;
   final VoidCallback onExpire;
-  final VoidCallback onRefreshResult;
-  final VoidCallback onRetake;
 
   @override
   State<_StudentExamWorkspace> createState() => _StudentExamWorkspaceState();
@@ -2187,6 +2199,7 @@ class _StudentExamWorkspace extends StatefulWidget {
 class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
   Timer? _timer;
   DateTime? _lastExpiryCheck;
+  final _scrollController = ScrollController(keepScrollOffset: false);
 
   @override
   void initState() {
@@ -2200,6 +2213,13 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
     if (oldWidget.deadline != widget.deadline ||
         oldWidget.submitted != widget.submitted) {
       _syncTimer();
+    }
+    if (!oldWidget.submitted && widget.submitted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
     }
   }
 
@@ -2228,6 +2248,7 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
   @override
   void dispose() {
     _timer?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -2267,11 +2288,12 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
   Widget build(BuildContext context) {
     final result = widget.result;
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.all(24),
       children: [
         _SectionHeader(
           icon: Icons.quiz_outlined,
-          title: widget.title,
+          title: _examDisplayTitle(widget.title),
           subtitle: widget.limitsLabel,
         ),
         if (widget.deadline != null && !widget.submitted) ...[
@@ -2288,23 +2310,10 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
             tone: result?.passed == true
                 ? _NoticeTone.success
                 : _NoticeTone.warning,
-            title: result?.passed == null ? '提出済み・採点待ち' : '採点結果',
+            title: '採点結果',
             message: result?.passed == null
-                ? '記述・プログラミングの回答は先生が確認します。採点後に結果を確認してください。'
+                ? '提出済みです。採点結果の公開をお待ちください。'
                 : '${result!.totalScore} / ${result.paperTotalScore}点 · ${result.passed! ? '合格' : '不合格'}',
-          ),
-          Wrap(
-            spacing: 12,
-            children: [
-              TextButton(
-                onPressed: widget.onRefreshResult,
-                child: const Text('結果を再確認'),
-              ),
-              TextButton(
-                onPressed: widget.submitting ? null : widget.onRetake,
-                child: const Text('もう一度受験する'),
-              ),
-            ],
           ),
         ],
         const SizedBox(height: 16),
@@ -2352,7 +2361,7 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '第${index + 1}問 · ${question.topic}',
+              '第${index + 1}問 · ${_examDisplayTitle(question.topic)}',
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 10),
@@ -2405,10 +2414,15 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
                 ),
                 onChanged: (value) => widget.onChanged(index, value),
               ),
-            if (feedback != null && widget.result!.answersVisible) ...[
+            if (feedback != null) ...[
               const SizedBox(height: 12),
-              Text('参考回答：${feedback.referenceAnswer}'),
-              Text(feedback.analysis),
+              Text(
+                '得点：${feedback.score}${question.score == null ? '' : ' / ${question.score}'}点',
+              ),
+              if (widget.result!.answersVisible) ...[
+                Text('参考回答：${feedback.referenceAnswer}'),
+                Text(feedback.analysis),
+              ],
               if (feedback.graderComment.isNotEmpty)
                 Text('先生コメント：${feedback.graderComment}'),
             ],

@@ -22,12 +22,14 @@ void main() {
   final writes = <Map<String, dynamic>>[];
   final requests = <http.Request>[];
   var graded = false;
+  var answersVisible = true;
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
     writes.clear();
     requests.clear();
     graded = false;
+    answersVisible = true;
     ItClassSession.current = AuthSession.fromJson({
       'userId': 5,
       'schoolAccountId': 5,
@@ -167,7 +169,7 @@ void main() {
             'totalScore': 7.5,
             'paperTotalScore': 10,
             'passed': true,
-            'answersVisible': true,
+            'answersVisible': answersVisible,
             'answers': [
               {
                 'paperQuestionId': 22,
@@ -177,6 +179,25 @@ void main() {
                 'score': 7.5,
                 'maxScore': 10,
                 'graderComment': '具体例を追加しましょう',
+              },
+            ],
+          });
+        case '/app-api/school/exam/attempt':
+          return ok({
+            'attemptId': 8,
+            'examId': 1,
+            'examTitle': '過去のJava試験',
+            'status': 30,
+            'questions': [
+              {
+                'paperQuestionId': 22,
+                'questionId': 22,
+                'type': 5,
+                'title': '変数の説明',
+                'score': 10,
+                'content': '変数とは？',
+                'savedAnswer': '値の保存先',
+                'options': [],
               },
             ],
           });
@@ -214,7 +235,15 @@ void main() {
           find.byType(DropdownButtonFormField<String>),
         );
         expect(languages.initialValue, '');
-        expect(tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).items!.map((item) => item.value), ['', 'Java']);
+        expect(
+          tester
+              .widget<DropdownButton<String>>(
+                find.byType(DropdownButton<String>),
+              )
+              .items!
+              .map((item) => item.value),
+          ['', 'Java'],
+        );
         final statuses = tester.widget<DropdownButtonFormField<int>>(
           find.byType(DropdownButtonFormField<int>),
         );
@@ -327,10 +356,15 @@ void main() {
       await tester.tap(find.text('成績履歴').first);
       await tester.pumpAndSettle();
       expect(find.text('過去のJava試験'), findsOneWidget);
+      answersVisible = false;
       final detail = find.byTooltip('採点結果を表示');
       await tester.tap(detail);
       await tester.pumpAndSettle();
       expect(find.text('先生コメント：具体例を追加しましょう'), findsOneWidget);
+      expect(find.text('得点：7.5 / 10点'), findsOneWidget);
+      expect(find.textContaining('参考回答：'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('成績履歴の一覧'), findsOneWidget);
       final historyRequest = requests.lastWhere(
         (request) => request.url.path.endsWith('/school/exam/attempt/page'),
       );

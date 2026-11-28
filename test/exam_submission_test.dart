@@ -137,6 +137,7 @@ void main() {
             expect(saved[answer['paperQuestionId']], answer['answerContent']);
           }
           submitted.add(body);
+          attemptStatus = 30;
           return ok({'attemptId': 1});
         case 'exam/result':
           return ok({
@@ -242,7 +243,7 @@ void main() {
       deadline = DateTime.now().subtract(const Duration(minutes: 1));
       saved[11] = 'A';
       await mount(t);
-      expect(resumeCalls, 1);
+      expect(resumeCalls, 2);
       expect(
         submitted,
         isEmpty,
@@ -250,7 +251,15 @@ void main() {
       expect(writes, isEmpty);
       expect(find.text(warning), findsNothing);
       expect(find.textContaining('保存済みの回答を自動提出しました'), findsOneWidget);
-      expect(find.text('もう一度受験する'), findsOneWidget);
+      expect(find.text('もう一度受験する'), findsNothing);
+      expect(find.text('結果を再確認'), findsNothing);
+      expect(
+        t
+            .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+            .selected,
+        {true},
+      );
+      expect(find.text('採点結果').hitTestable(), findsOneWidget);
       expect(
         t
             .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
@@ -268,8 +277,9 @@ void main() {
       deadline = DateTime.now().subtract(const Duration(minutes: 1));
       saved[11] = 'B';
       await mount(t);
-      expect(resumeCalls, 1);
-      expect(find.text('もう一度受験する'), findsOneWidget);
+      expect(resumeCalls, 2);
+      expect(find.text('もう一度受験する'), findsNothing);
+      expect(find.text('採点結果').hitTestable(), findsOneWidget);
       expect(writes, isEmpty);
       await t.pumpWidget(const SizedBox());
     },

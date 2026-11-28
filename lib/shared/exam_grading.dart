@@ -538,8 +538,13 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
 }
 
 class _StudentExamHistoryWorkspace extends StatefulWidget {
-  const _StudentExamHistoryWorkspace({super.key, this.language});
+  const _StudentExamHistoryWorkspace({
+    super.key,
+    this.language,
+    this.initialAttemptId,
+  });
   final String? language;
+  final int? initialAttemptId;
   @override
   State<_StudentExamHistoryWorkspace> createState() =>
       _StudentExamHistoryWorkspaceState();
@@ -550,7 +555,7 @@ class _StudentExamHistoryWorkspaceState
     with _NavigationRefresh<_StudentExamHistoryWorkspace> {
   @override
   Future<void> onNavigationRefresh() async {
-    await _load();
+    if (_selectedAttemptId == null) await _load();
   }
 
   List<Map<String, dynamic>> _rows = [];
@@ -558,9 +563,11 @@ class _StudentExamHistoryWorkspaceState
   int _total = 0;
   bool _loading = false;
   String? _error;
+  int? _selectedAttemptId;
   @override
   void initState() {
     super.initState();
+    _selectedAttemptId = widget.initialAttemptId;
     unawaited(refreshFromNavigation());
   }
 
@@ -588,136 +595,197 @@ class _StudentExamHistoryWorkspaceState
     }
   }
 
-  Future<void> _details(int id) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _StudentResultDialog(attemptId: id),
-    );
+  @override
+  Widget build(BuildContext context) => _selectedAttemptId != null
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () {
+                  setState(() => _selectedAttemptId = null);
+                  unawaited(_load());
+                },
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('成績履歴の一覧'),
+              ),
+            ),
+            Expanded(
+              child: _StudentExamReview(
+                key: ValueKey(_selectedAttemptId),
+                attemptId: _selectedAttemptId!,
+              ),
+            ),
+          ],
+        )
+      : ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '成績履歴',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '更新',
+                  onPressed: _loading ? null : () => _load(),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: _AppPalette.coral)),
+            if (!_loading && _rows.isEmpty && _error == null)
+              const Text('受験履歴はありません。'),
+            for (final row in _rows)
+              Card(
+                child: ListTile(
+                  title: Text(_examDisplayTitle('${row['examTitle'] ?? ''}')),
+                  subtitle: Text(
+                    '${_learningLanguageLabel(_asString(row['programmingLanguage']))} · 受験 ${row['attemptNo'] ?? 1} · ${_attemptStatus(row['status'])}\n${_asInt(row['status']) == 30 ? '${row['totalScore']} / ${row['paperTotalScore']}点' : '最終得点は採点完了後に表示されます。'}',
+                  ),
+                  onTap: _asInt(row['status']) != 0
+                      ? () => setState(
+                          () => _selectedAttemptId = _asInt(row['id']),
+                        )
+                      : null,
+                  trailing: IconButton(
+                    tooltip: '採点結果を表示',
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    onPressed: _asInt(row['status']) != 0
+                        ? () => setState(
+                            () => _selectedAttemptId = _asInt(row['id']),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  tooltip: '前へ',
+                  onPressed: _loading || _page <= 1
+                      ? null
+                      : () => _load(page: _page - 1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('$_page · 全 $_total 件'),
+                IconButton(
+                  tooltip: '次へ',
+                  onPressed: _loading || _page * 20 >= _total
+                      ? null
+                      : () => _load(page: _page + 1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ],
+        );
+}
+
+// Course/chapter numbers belong to learning material, not exam display titles.
+String _examDisplayTitle(String value) => value
+    .replaceAll(
+      RegExp(
+        r'[（(]\s*第\s*[0-9０-９]+(?:\s*[〜～~\-–]\s*(?:第\s*)?[0-9０-９]+)?\s*回\s*[）)]',
+      ),
+      '',
+    )
+    .replaceFirst(RegExp(r'^\s*第\s*[0-9０-９]+\s*回\s*[:：・·\-]?\s*'), '')
+    .trim();
+
+class _StudentExamReview extends StatefulWidget {
+  const _StudentExamReview({super.key, required this.attemptId});
+  final int attemptId;
+  @override
+  State<_StudentExamReview> createState() => _StudentExamReviewState();
+}
+
+class _StudentExamReviewState extends State<_StudentExamReview>
+    with _NavigationRefresh<_StudentExamReview> {
+  ExamAttemptPayload? _attempt;
+  ExamResult? _result;
+  String? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(refreshFromNavigation());
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(20),
-    children: [
-      Row(
-        children: [
-          const Expanded(
-            child: Text('成績履歴', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          IconButton(
-            tooltip: '更新',
-            onPressed: _loading ? null : () => _load(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      if (_loading) const LinearProgressIndicator(),
-      if (_error != null)
-        Text(_error!, style: const TextStyle(color: _AppPalette.coral)),
-      if (!_loading && _rows.isEmpty && _error == null)
-        const Text('受験履歴はありません。'),
-      for (final row in _rows)
-        Card(
-          child: ListTile(
-            title: Text('${row['examTitle'] ?? ''}'),
-            subtitle: Text(
-              '${_learningLanguageLabel(_asString(row['programmingLanguage']))} · 第${row['attemptNo'] ?? 1}回 · ${_attemptStatus(row['status'])}\n${_asInt(row['status']) == 30 ? '${row['totalScore']} / ${row['paperTotalScore']}点' : '最終得点は採点完了後に表示されます。'}',
+  Future<void> onNavigationRefresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final attempt = await ItClassApi.instance.resumeExam(widget.attemptId);
+      ExamResult? result;
+      try {
+        result = await ItClassApi.instance.examResult(widget.attemptId);
+      } on ApiException catch (error) {
+        // Submitted written answers and unpublished results remain in history.
+        if (error.code != 1004002033) rethrow;
+      }
+      if (!mounted) return;
+      setState(() {
+        _attempt = attempt;
+        _result = result;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = '採点結果を取得できませんでした。${userFacingError(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!),
+            TextButton(
+              onPressed: refreshFromNavigation,
+              child: const Text('再試行'),
             ),
-            trailing: IconButton(
-              tooltip: '採点結果を表示',
-              icon: const Icon(Icons.receipt_long_outlined),
-              onPressed: _asInt(row['status']) == 30
-                  ? () => _details(_asInt(row['id'])!)
-                  : null,
-            ),
-          ),
+          ],
         ),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            tooltip: '前へ',
-            onPressed: _loading || _page <= 1
-                ? null
-                : () => _load(page: _page - 1),
-            icon: const Icon(Icons.chevron_left),
-          ),
-          Text('$_page · 全 $_total 件'),
-          IconButton(
-            tooltip: '次へ',
-            onPressed: _loading || _page * 20 >= _total
-                ? null
-                : () => _load(page: _page + 1),
-            icon: const Icon(Icons.chevron_right),
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
-class _StudentResultDialog extends StatefulWidget {
-  const _StudentResultDialog({required this.attemptId});
-  final int attemptId;
-  @override
-  State<_StudentResultDialog> createState() => _StudentResultDialogState();
-}
-
-class _StudentResultDialogState extends State<_StudentResultDialog> {
-  late final Future<Map<String, dynamic>> _result = ItClassApi.instance
-      .examResultDetails(widget.attemptId);
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('採点結果'),
-    content: SizedBox(
-      width: 680,
-      height: MediaQuery.sizeOf(context).height * .65,
-      child: FutureBuilder<Map<String, dynamic>>(
-        future: _result,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return Text(userFacingError(snapshot.error!));
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snapshot.data!;
-          return ListView(
-            children: [
-              Text('${data['examTitle']}'),
-              Text(
-                '${data['totalScore']} / ${data['paperTotalScore']}点 · ${data['passed'] == true ? '合格' : '不合格'}',
-              ),
-              for (final item in _asList(data['answers'])) ...[
-                const Divider(),
-                Text(
-                  '${_asMap(item)['questionTitle'] ?? ''}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SelectableText('${_asMap(item)['questionContent'] ?? ''}'),
-                Text(
-                  '得点：${_asMap(item)['score'] ?? 0} / ${_asMap(item)['maxScore'] ?? 0}',
-                ),
-                SelectableText('あなたの回答：${_asMap(item)['answerContent'] ?? ''}'),
-                if (data['answersVisible'] == true) ...[
-                  SelectableText(
-                    '参考解答：${_asMap(item)['referenceAnswer'] ?? ''}',
-                  ),
-                  SelectableText('${_asMap(item)['analysis'] ?? ''}'),
-                ],
-                if (_asString(_asMap(item)['graderComment']).isNotEmpty)
-                  SelectableText('先生コメント：${_asMap(item)['graderComment']}'),
-              ],
-            ],
-          );
-        },
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('閉じる'),
-      ),
-    ],
-  );
+      );
+    }
+    final attempt = _attempt!;
+    return _StudentExamWorkspace(
+      key: ValueKey(('exam-review', attempt.attemptId)),
+      title: attempt.examTitle,
+      limitsLabel: '成績履歴',
+      questions: attempt.questions,
+      answers: {
+        for (final entry in attempt.questions.indexed)
+          entry.$1: entry.$2.savedAnswer,
+      },
+      deadline: null,
+      submitting: false,
+      submitted: true,
+      result: _result,
+      error: null,
+      onChanged: (_, _) {},
+      onSubmit: () {},
+      onExpire: () {},
+    );
+  }
 }
 
 class _TeacherExamTrialPage extends StatefulWidget {
@@ -910,8 +978,6 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
                       _autosave?.change(index, answer),
                   onSubmit: () => unawaited(_submit()),
                   onExpire: () => unawaited(_checkExpiry()),
-                  onRefreshResult: () => unawaited(_refreshResult()),
-                  onRetake: () => unawaited(_start()),
                 ),
               ),
             ],

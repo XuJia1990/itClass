@@ -18,6 +18,11 @@ void main() {
   late AuthSession? session;
   final saved = <int, String>{};
   final submitted = <Map<String, dynamic>>[];
+  final writes = <Map<String, dynamic>>[];
+  final active = <int, int>{};
+  var overlappingWrites = false;
+  var secondType = 1;
+  var failAfterWrite = false;
   var failSave = false;
   Completer<void>? saving;
   setUp(() {
@@ -25,7 +30,12 @@ void main() {
     session = ItClassSession.current;
     saved.clear();
     submitted.clear();
+    writes.clear();
+    active.clear();
+    overlappingWrites = false;
+    secondType = 1;
     failSave = false;
+    failAfterWrite = false;
     saving = null;
     ItClassSession.current = AuthSession.fromJson({
       'schoolAccountId': 1,
@@ -72,26 +82,38 @@ void main() {
                 {
                   'paperQuestionId': id,
                   'questionId': id,
-                  'type': 1,
+                  'type': id == 12 ? secondType : 1,
                   'title': '問題$id',
                   'content': '選択してください$id',
                   'score': 5,
                   'savedAnswer': saved[id],
-                  'options': [
-                    {'optionKey': 'A', 'content': '選択肢A$id'},
-                    {'optionKey': 'B', 'content': '選択肢B$id'},
-                  ],
+                  'options': id == 12 && secondType == 4
+                      ? []
+                      : [
+                          {'optionKey': 'A', 'content': '選択肢A$id'},
+                          {'optionKey': 'B', 'content': '選択肢B$id'},
+                        ],
                 },
             ],
           });
         case 'exam/save-answer':
-          final body = jsonDecode(r.body);
+          final body = Map<String, dynamic>.from(jsonDecode(r.body));
+          writes.add(body);
+          final id = body['paperQuestionId'] as int;
+          active[id] = (active[id] ?? 0) + 1;
+          if (active[id]! > 1) overlappingWrites = true;
           if (saving != null) await saving!.future;
+          active[id] = active[id]! - 1;
           if (failSave) return ok(null, code: 500);
-          saved[body['paperQuestionId']] = body['answerContent'];
+          saved[id] = body['answerContent'];
+          if (failAfterWrite) return ok(null, code: 500);
           return ok(true);
         case 'exam/submit':
-          submitted.add(jsonDecode(r.body));
+          final body = Map<String, dynamic>.from(jsonDecode(r.body));
+          for (final answer in body['answers']) {
+            expect(saved[answer['paperQuestionId']], answer['answerContent']);
+          }
+          submitted.add(body);
           return ok({'attemptId': 1});
         case 'exam/result':
           return ok({
@@ -134,8 +156,6 @@ void main() {
       find.ancestor(of: find.text('選択してください$id'), matching: find.byType(Card));
   Future<void> choose(WidgetTester t, int id, {String key = 'A'}) =>
       tap(t, find.text('$key. 選択肢$key$id'));
-  Future<void> save(WidgetTester t, int id) =>
-      tap(t, find.descendant(of: card(id), matching: find.text('回答を保存')));
   Future<void> rejected(WidgetTester t) async {
     await tap(t, find.text('テストを提出'));
     expect(find.text(warning).hitTestable(), findsOneWidget);
@@ -143,21 +163,17 @@ void main() {
   }
 
   testWidgets(
-    'every answer needs a successful save; changing a saved answer requires saving again',
+    'selections auto-save; missing answers warn; final choice submits',
     (t) async {
       await mount(t);
+      expect(find.text('回答を保存'), findsNothing);
       await rejected(t);
       await choose(t, 11);
-      await choose(t, 12);
-      await rejected(t); // all selected, none saved
-      await save(t, 11);
-      await rejected(t); // one missing save
-      await save(t, 12);
-      await choose(t, 11, key: 'B');
+      expect(saved, {11: 'A'});
       await rejected(t);
-      await save(t, 11);
+      await choose(t, 11, key: 'B');
+      await choose(t, 12);
       await tap(t, find.text('テストを提出'));
-      expect(submitted, hasLength(1));
       expect(saved, {11: 'B', 12: 'A'});
       expect(submitted.single['answers'], [
         {'paperQuestionId': 11, 'answerContent': 'B'},
@@ -166,42 +182,127 @@ void main() {
       expect(find.text('テストを提出しました。採点結果は「成績履歴」で確認できます。'), findsOneWidget);
     },
   );
+
   testWidgets(
-    'failed and pending saves cannot submit; a saved empty choice is unanswered',
+    'rapid changes serialize saves and submit waits for the latest choice',
+    (t) async {
+      await mount(t);
+      saving = Completer<void>();
+      await choose(t, 11);
+      await choose(t, 11, key: 'B');
+      await choose(t, 12);
+      expect(writes.where((a) => a['paperQuestionId'] == 11), hasLength(1));
+      await tap(t, find.text('テストを提出'));
+      expect(submitted, isEmpty);
+      expect(find.text(warning), findsNothing);
+      expect(find.text('提出中…'), findsOneWidget);
+      saving!.complete();
+      await t.pumpAndSettle();
+      expect(overlappingWrites, false);
+      expect(saved, {11: 'B', 12: 'A'});
+      expect(submitted.single['answers'][0]['answerContent'], 'B');
+    },
+  );
+
+  testWidgets(
+    'failed auto-save shows connection feedback and submit retries latest answers',
+    (t) async {
+      await mount(t);
+      failSave = true;
+      await choose(t, 11);
+      await choose(t, 12);
+      await tap(t, find.text('テストを提出'));
+      expect(submitted, isEmpty);
+      expect(find.text(warning), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text('回答を保存できませんでした。通信状況を確認して、もう一度提出してください。'),
+        ),
+        findsOneWidget,
+      );
+      failSave = false;
+      await tap(t, find.text('テストを提出'));
+      expect(saved, {11: 'A', 12: 'A'});
+      expect(submitted, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'uncertain save retries even when reverting to an older acknowledged choice',
     (t) async {
       await mount(t);
       await choose(t, 11);
+      failAfterWrite = true;
+      await choose(t, 11, key: 'B');
+      expect(saved[11], 'B');
+      failAfterWrite = false;
+      await choose(t, 11);
+      expect(saved[11], 'A');
       await choose(t, 12);
-      await save(t, 12);
-      failSave = true;
-      await save(t, 11);
-      await rejected(t);
-      failSave = false;
-      saving = Completer<void>();
-      final saveButton = find.descendant(
-        of: card(11),
-        matching: find.text('回答を保存'),
-      );
-      await t.ensureVisible(saveButton);
-      await t.tap(saveButton);
-      await t.pump();
-      await rejected(t);
-      saving!.complete();
-      await t.pumpAndSettle();
-      saving = null;
-      await choose(t, 11); // uncheck A
-      await save(t, 11);
-      await rejected(t);
+      await tap(t, find.text('テストを提出'));
+      expect(submitted.single['answers'][0]['answerContent'], 'A');
     },
   );
+
   testWidgets(
-    'reopening restores saved answers and allows submission without saving again',
+    'clearing single or multiple selections persists and blocks submission',
     (t) async {
-      saved.addAll({11: 'A', 12: 'B'});
+      secondType = 2;
       await mount(t);
-      expect(find.text('保存済み'), findsNWidgets(2));
+      await choose(t, 11);
+      await choose(t, 12);
+      await choose(t, 12, key: 'B');
+      expect(saved[12], '["A","B"]');
+      await choose(t, 11);
+      expect(saved[11], '');
+      await rejected(t);
+      await choose(t, 11, key: 'B');
+      await choose(t, 12);
+      await choose(t, 12, key: 'B');
+      expect(saved[12], '[]');
+      await rejected(t);
+      await choose(t, 12, key: 'B');
       await tap(t, find.text('テストを提出'));
+      expect(submitted.single['answers'][1]['answerContent'], '["B"]');
+    },
+  );
+
+  testWidgets(
+    'reopening restores auto-saved choices and allows changing them',
+    (t) async {
+      await mount(t);
+      await choose(t, 11);
+      await choose(t, 12, key: 'B');
+      await t.pumpWidget(const SizedBox());
+      await mount(t);
+      expect(find.text('自動保存済み'), findsNWidgets(2));
+      await choose(t, 11, key: 'B');
+      await tap(t, find.text('テストを提出'));
+      expect(saved, {11: 'B', 12: 'B'});
       expect(submitted, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'written answers debounce saves and submit flushes the latest text',
+    (t) async {
+      secondType = 4;
+      await mount(t);
+      await choose(t, 11);
+      final field = find.descendant(
+        of: card(12),
+        matching: find.byType(TextFormField),
+      );
+      await t.ensureVisible(field);
+      await t.enterText(field, 'first');
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(field, 'latest');
+      await t.pump(const Duration(milliseconds: 100));
+      expect(writes.where((a) => a['paperQuestionId'] == 12), isEmpty);
+      await tap(t, find.text('テストを提出'));
+      expect(saved[12], 'latest');
+      expect(submitted.single['answers'][1]['answerContent'], 'latest');
     },
   );
 }

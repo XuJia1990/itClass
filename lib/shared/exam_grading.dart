@@ -730,9 +730,9 @@ class _TeacherExamTrialPage extends StatefulWidget {
 class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
   ExamAttemptPayload? _attempt;
   ExamResult? _result;
-  final _answers = <int, String>{};
-  final _saved = <int, String>{};
-  final _saving = <int>{};
+  _ExamAnswerAutosaver? _autosave;
+  Map<int, String> get _answers => _autosave?.answers ?? const {};
+  Map<int, String> get _saved => _autosave?.saved ?? const {};
   bool _busy = false;
   bool _submitted = false;
   String? _error;
@@ -754,15 +754,13 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
           _attempt = attempt;
           _submitted = false;
           _result = null;
-          _answers.clear();
-          _saved.clear();
-          for (var i = 0; i < attempt.questions.length; i++) {
-            final answer = attempt.questions[i].savedAnswer;
-            if (answer.isNotEmpty) {
-              _answers[i] = answer;
-              _saved[i] = answer;
-            }
-          }
+          _autosave?.dispose();
+          _autosave = _ExamAnswerAutosaver(
+            attempt: attempt,
+            onChanged: () {
+              if (mounted) setState(() {});
+            },
+          );
         });
       }
     } catch (error) {
@@ -772,23 +770,10 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
     }
   }
 
-  Future<void> _save(int index) async {
-    if (_attempt == null || _saving.contains(index) || _submitted) return;
-    final answer = _answers[index];
-    if (answer == null) return;
-    setState(() => _saving.add(index));
-    try {
-      await ItClassApi.instance.saveExamAnswer(
-        attemptId: _attempt!.attemptId,
-        paperQuestionId: _attempt!.questions[index].paperQuestionId!,
-        answerContent: answer,
-      );
-      if (mounted) setState(() => _saved[index] = answer);
-    } catch (error) {
-      if (mounted) setState(() => _error = userFacingError(error));
-    } finally {
-      if (mounted) setState(() => _saving.remove(index));
-    }
+  @override
+  void dispose() {
+    _autosave?.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshResult() async {
@@ -807,13 +792,9 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
 
   Future<void> _submit() async {
     if (_busy || _submitted || _attempt == null) return;
-    if (_saving.isNotEmpty ||
+    if (_attempt!.questions.isEmpty ||
         _attempt!.questions.indexed.any(
-          (entry) => !_examAnswerIsSaved(
-            entry.$2,
-            _answers[entry.$1],
-            _saved[entry.$1],
-          ),
+          (entry) => !_examAnswerIsAnswered(entry.$2, _answers[entry.$1]),
         )) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
@@ -826,13 +807,18 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
         );
       return;
     }
+    final answers = Map<int, String>.of(_answers);
     setState(() => _busy = true);
     try {
+      if (!await _autosave!.flush()) {
+        throw const ApiException(_examSaveFailedMessage);
+      }
+      if (!mounted) return;
       await ItClassApi.instance.submitExam(
         attemptId: _attempt!.attemptId,
         questions: _attempt!.questions,
         selectedAnswers: const {},
-        writtenAnswers: Map<int, String>.of(_saved),
+        writtenAnswers: answers,
       );
       if (!mounted) return;
       setState(() => _submitted = true);
@@ -888,15 +874,15 @@ class _TeacherExamTrialPageState extends State<_TeacherExamTrialPage> {
                   questions: _attempt!.questions,
                   answers: _answers,
                   savedAnswers: _saved,
-                  savingAnswers: _saving,
+                  savingAnswers: _autosave?.saving ?? const {},
+                  failedAnswers: _autosave?.failed ?? const {},
                   deadline: _attempt!.deadlineTime,
                   submitting: _busy,
                   submitted: _submitted,
                   result: _result,
                   error: _error,
                   onChanged: (index, answer) =>
-                      setState(() => _answers[index] = answer),
-                  onSave: (index) => unawaited(_save(index)),
+                      _autosave?.change(index, answer),
                   onSubmit: () => unawaited(_submit()),
                   onRefreshResult: () => unawaited(_refreshResult()),
                   onRetake: () => unawaited(_start()),

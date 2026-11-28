@@ -65,9 +65,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
   bool _aiSending = false;
   bool _aiLoading = false;
   final Map<String, double> _videoProgress = {};
-  final Map<int, String> _examAnswers = {};
-  final Map<int, String> _savedExamAnswers = {};
-  final Set<int> _savingExamAnswers = {};
+  _ExamAnswerAutosaver? _examAutosave;
+  Map<int, String> get _examAnswers => _examAutosave?.answers ?? const {};
+  Map<int, String> get _savedExamAnswers => _examAutosave?.saved ?? const {};
   DateTime? _examDeadline;
   bool _examSubmitting = false;
   bool _examSubmitted = false;
@@ -290,6 +290,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   void dispose() {
     unawaited(_chatMessageSubscription?.cancel());
     _navigationReads.dispose();
+    _examAutosave?.dispose();
     _aiInput.dispose();
     _teacherInput.dispose();
     _codeInput.dispose();
@@ -419,10 +420,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         items: const [
           DropdownMenuItem(value: LearningMode.video, child: Text('動画学習')),
           DropdownMenuItem(value: LearningMode.document, child: Text('文書学習')),
-          DropdownMenuItem(
-            value: LearningMode.questionBank,
-            child: Text('練習'),
-          ),
+          DropdownMenuItem(value: LearningMode.questionBank, child: Text('練習')),
         ],
         onChanged: (mode) {
           if (mode == null) return;
@@ -1129,15 +1127,14 @@ class _StudentHomePageState extends State<StudentHomePage> {
       questions: _apiExamQuestions,
       answers: _examAnswers,
       savedAnswers: _savedExamAnswers,
-      savingAnswers: _savingExamAnswers,
+      savingAnswers: _examAutosave?.saving ?? const {},
+      failedAnswers: _examAutosave?.failed ?? const {},
       deadline: _examDeadline,
       submitting: _examSubmitting,
       submitted: _examSubmitted,
       result: _examResult,
       error: _examError,
-      onChanged: (index, answer) =>
-          setState(() => _examAnswers[index] = answer),
-      onSave: (index) => unawaited(_saveBackendExamAnswer(index)),
+      onChanged: (index, answer) => _examAutosave?.change(index, answer),
       onSubmit: () => unawaited(_submitSelectedExam()),
       onRefreshResult: () => unawaited(_refreshExamResult()),
       onRetake: () {
@@ -1266,9 +1263,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
     );
   }
 
-  bool get _examExpired =>
-      _examDeadline != null && !DateTime.now().isBefore(_examDeadline!);
-
   String? get _examProgressLabel {
     if (_apiExams.isEmpty ||
         _loadedExamId != _apiExams[_selectedExamLesson].id) {
@@ -1278,50 +1272,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
       return '結果 ${_examResult!.totalScore.round()}点';
     }
     if (_examSubmitted) return '提出済み';
-    final savedCount = _apiExamQuestions.indexed
+    final answeredCount = _apiExamQuestions.indexed
         .where(
-          (entry) => _examAnswerIsSaved(
-            entry.$2,
-            _examAnswers[entry.$1],
-            _savedExamAnswers[entry.$1],
-          ),
+          (entry) => _examAnswerIsAnswered(entry.$2, _examAnswers[entry.$1]),
         )
         .length;
-    return '保存 $savedCount/${_apiExamQuestions.length}';
-  }
-
-  Future<void> _saveBackendExamAnswer(int index) async {
-    final attemptId = _examAttemptId;
-    final answer = _examAnswers[index];
-    if (attemptId == null ||
-        answer == null ||
-        _examSubmitted ||
-        _examSubmitting ||
-        _examExpired ||
-        _savingExamAnswers.contains(index)) {
-      return;
-    }
-    final question = _apiExamQuestions[index];
-    if (question.paperQuestionId == null) return;
-    setState(() => _savingExamAnswers.add(index));
-    try {
-      await ItClassApi.instance.saveExamAnswer(
-        attemptId: attemptId,
-        paperQuestionId: question.paperQuestionId!,
-        answerContent: answer,
-      );
-      if (!mounted || attemptId != _examAttemptId) return;
-      setState(() => _savedExamAnswers[index] = answer);
-    } catch (error) {
-      if (!mounted || attemptId != _examAttemptId) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('回答保存に失敗しました：${userFacingError(error)}')),
-      );
-    } finally {
-      if (mounted && attemptId == _examAttemptId) {
-        setState(() => _savingExamAnswers.remove(index));
-      }
-    }
+    return '回答 $answeredCount/${_apiExamQuestions.length}';
   }
 
   Future<void> _submitSelectedExam() async {
@@ -1330,15 +1286,9 @@ class _StudentHomePageState extends State<StudentHomePage> {
       return;
     }
     final questions = List<ExamQuestion>.of(_apiExamQuestions);
-    // Submission never doubles as saving: every current answer must already
-    // have been acknowledged by the save-answer endpoint.
-    if (_savingExamAnswers.isNotEmpty ||
+    if (questions.isEmpty ||
         questions.indexed.any(
-          (entry) => !_examAnswerIsSaved(
-            entry.$2,
-            _examAnswers[entry.$1],
-            _savedExamAnswers[entry.$1],
-          ),
+          (entry) => !_examAnswerIsAnswered(entry.$2, _examAnswers[entry.$1]),
         )) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
@@ -1351,12 +1301,17 @@ class _StudentHomePageState extends State<StudentHomePage> {
         );
       return;
     }
-    final answers = Map<int, String>.of(_savedExamAnswers);
+    final autosave = _examAutosave!;
+    final answers = Map<int, String>.of(_examAnswers);
     setState(() {
       _examSubmitting = true;
       _examError = null;
     });
     try {
+      if (!await autosave.flush()) {
+        throw const ApiException(_examSaveFailedMessage);
+      }
+      if (!mounted || attemptId != _examAttemptId) return;
       await ItClassApi.instance.submitExam(
         attemptId: attemptId,
         questions: questions,
@@ -1378,6 +1333,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
       if (!mounted || attemptId != _examAttemptId) return;
       final message = error is ApiException && error.code == 1004002055
           ? _examUnsavedMessage
+          : error is ApiException && error.message == _examSaveFailedMessage
+          ? _examSaveFailedMessage
           : '提出に失敗しました：${userFacingError(error)}';
       setState(() => _examError = message);
       ScaffoldMessenger.of(context)
@@ -1629,16 +1586,13 @@ class _StudentHomePageState extends State<StudentHomePage> {
         _examDeadline = attempt.deadlineTime;
         _examSubmitted = false;
         _examSubmitting = false;
-        _savingExamAnswers.clear();
-        _examAnswers.clear();
-        _savedExamAnswers.clear();
-        for (var i = 0; i < attempt.questions.length; i++) {
-          final saved = attempt.questions[i].savedAnswer;
-          if (saved.isNotEmpty) {
-            _examAnswers[i] = saved;
-            _savedExamAnswers[i] = saved;
-          }
-        }
+        _examAutosave?.dispose();
+        _examAutosave = _ExamAnswerAutosaver(
+          attempt: attempt,
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        );
       });
     } catch (error) {
       if (!mounted || _loadingExamId != exam.id) return;
@@ -2100,8 +2054,8 @@ class _StudentPracticeWorkspace extends StatelessWidget {
 
 const _examUnsavedMessage = '未回答の問題があります。すべての問題に回答してから提出してください。';
 
-bool _examAnswerIsSaved(ExamQuestion question, String? draft, String? saved) {
-  if (draft == null || draft.trim().isEmpty || saved != draft) return false;
+bool _examAnswerIsAnswered(ExamQuestion question, String? draft) {
+  if (draft == null || draft.trim().isEmpty) return false;
   if (question.options.isNotEmpty) {
     try {
       final value = jsonDecode(draft);
@@ -2125,13 +2079,13 @@ class _StudentExamWorkspace extends StatefulWidget {
     required this.answers,
     required this.savedAnswers,
     required this.savingAnswers,
+    required this.failedAnswers,
     required this.deadline,
     required this.submitting,
     required this.submitted,
     required this.result,
     required this.error,
     required this.onChanged,
-    required this.onSave,
     required this.onSubmit,
     required this.onRefreshResult,
     required this.onRetake,
@@ -2143,13 +2097,13 @@ class _StudentExamWorkspace extends StatefulWidget {
   final Map<int, String> answers;
   final Map<int, String> savedAnswers;
   final Set<int> savingAnswers;
+  final Set<int> failedAnswers;
   final DateTime? deadline;
   final bool submitting;
   final bool submitted;
   final ExamResult? result;
   final String? error;
   final void Function(int index, String answer) onChanged;
-  final ValueChanged<int> onSave;
   final VoidCallback onSubmit;
   final VoidCallback onRefreshResult;
   final VoidCallback onRetake;
@@ -2272,10 +2226,10 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
         for (var i = 0; i < widget.questions.length; i++) _questionCard(i),
         if (!widget.submitted) ...[
           Text(
-            '保存済み ${widget.questions.indexed.where((entry) => _examAnswerIsSaved(entry.$2, widget.answers[entry.$1], widget.savedAnswers[entry.$1])).length} / ${widget.questions.length}問',
+            '回答済み ${widget.questions.indexed.where((entry) => _examAnswerIsAnswered(entry.$2, widget.answers[entry.$1])).length} / ${widget.questions.length}問',
           ),
           const SizedBox(height: 8),
-          const Text('すべての問題で「回答を保存」を押してから提出してください。'),
+          const Text('回答は自動で保存されます。提出するまでは変更できます。'),
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: widget.submitting ? null : widget.onSubmit,
@@ -2291,11 +2245,9 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
     final question = widget.questions[index];
     final answer = widget.answers[index] ?? '';
     final selected = _selectedKeys(answer);
-    final saved = _examAnswerIsSaved(
-      question,
-      answer,
-      widget.savedAnswers[index],
-    );
+    final saved =
+        _examAnswerIsAnswered(question, answer) &&
+        answer == widget.savedAnswers[index];
     final saving = widget.savingAnswers.contains(index);
     final feedback = widget.result?.answerFor(question.paperQuestionId);
     return Card(
@@ -2358,22 +2310,20 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
                 ),
                 onChanged: (value) => widget.onChanged(index, value),
               ),
-            if (!widget.submitted) ...[
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed:
-                    !_editable ||
-                        saving ||
-                        !widget.answers.containsKey(index) ||
-                        saved
-                    ? null
-                    : () => widget.onSave(index),
-                child: Text(
-                  saving
-                      ? '保存中…'
-                      : saved
-                      ? '保存済み'
-                      : '回答を保存',
+            if (!widget.submitted &&
+                (saved || saving || widget.failedAnswers.contains(index))) ...[
+              const SizedBox(height: 8),
+              Text(
+                saving
+                    ? '保存中…'
+                    : widget.failedAnswers.contains(index)
+                    ? '保存できませんでした。提出時に再試行します。'
+                    : '自動保存済み',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: widget.failedAnswers.contains(index)
+                      ? _AppPalette.coral
+                      : _AppPalette.muted,
                 ),
               ),
             ],

@@ -24,6 +24,7 @@ part 'shared/session.dart';
 part 'shared/user_messages.dart';
 part 'shared/teacher_resources.dart';
 part 'shared/exam_grading.dart';
+part 'shared/exam_answer_autosave.dart';
 part 'shared/mock_data.dart';
 
 void main() {

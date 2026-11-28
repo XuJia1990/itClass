@@ -1414,6 +1414,12 @@ void main() {
           isEmpty,
         );
         await _tapAndSettle(tester, find.text('A. [1, 2]'));
+        expect(
+          fixture.requests.where(
+            (r) => r.url.path.endsWith('/exam/save-answer'),
+          ),
+          hasLength(1),
+        );
         await _selectStudentSection(tester, 'テスト');
         expect(
           tester
@@ -1624,6 +1630,14 @@ class _StudentApiFixture {
           query: {'examId': '41'},
         );
         return _envelope(_attemptJson);
+      case '/app-api/school/exam/save-answer':
+        _expectRequest(request, 'POST', '/school/exam/save-answer');
+        expect(_body(request), {
+          'attemptId': 401,
+          'paperQuestionId': 51,
+          'answerContent': 'A',
+        });
+        return _envelope(true);
       case '/app-api/school/teacher/list':
         return failDirectory
             ? http.Response(

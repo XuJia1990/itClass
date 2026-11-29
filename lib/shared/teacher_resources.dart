@@ -744,6 +744,7 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
+            padding: const EdgeInsets.only(top: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

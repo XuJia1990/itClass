@@ -751,6 +751,18 @@ void main() {
 
       pendingDetail.complete(_envelope(latestDetail));
       await tester.pumpAndSettle();
+      final coverPreview = tester.widget<Image>(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(
+        (coverPreview.image as NetworkImage).url,
+        latestDetail['coverUrl'],
+        reason:
+            'Private cover previews need the signed URL; only the saved payload strips it.',
+      );
       final title = find.byWidgetPredicate(
         (widget) =>
             widget is TextField && widget.decoration?.labelText == 'タイトル',

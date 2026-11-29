@@ -542,8 +542,8 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
     _chapter.text = '${_asInt(data['chapterNo']) ?? 1}';
     _sort.text = '${_asInt(data['sort']) ?? 0}';
     _duration.text = '${_asInt(data['durationSeconds']) ?? 0}';
-    // teacher-get signs coverUrl as well as playUrl. Only store its permanent URL.
-    _cover.text = _permanentMaterialUrl(_asString(data['coverUrl']));
+    // Private covers need the signed URL for previews. _save strips it for storage.
+    _cover.text = _asString(data['coverUrl']);
     _status = _asInt(data['status']) ?? 0;
     _teacherIds = _asList(
       data['teacherAccountIds'],

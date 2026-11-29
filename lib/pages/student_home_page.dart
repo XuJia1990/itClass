@@ -321,7 +321,10 @@ class _StudentHomePageState extends State<StudentHomePage> {
         );
       },
       onLogout: _logout,
-      middle: _studentMiddlePanel(context),
+      middle: _NavigationRefreshScope(
+        revision: _navigationRevision,
+        child: _studentMiddlePanel(context),
+      ),
       content: Column(
         children: [
           if (mobile && _section == StudentSection.codeScoring)
@@ -555,6 +558,14 @@ class _StudentHomePageState extends State<StudentHomePage> {
                   : (values) => unawaited(_switchExamTab(values.first)),
             ),
             const SizedBox(height: 12),
+            if (_showExamHistory)
+              _StudentExamHistoryList(
+                key: ValueKey(_examLanguage),
+                language: _examLanguage,
+                selectedAttemptId: _examHistoryAttemptId,
+                onSelected: (attemptId) =>
+                    setState(() => _examHistoryAttemptId = attemptId),
+              ),
             if (!_showExamHistory)
               for (var i = 0; i < _apiExams.length; i++)
                 if (_examMatches(_apiExams[i]))
@@ -747,10 +758,18 @@ class _StudentHomePageState extends State<StudentHomePage> {
         );
       case StudentSection.exam:
         if (_showExamHistory) {
-          return _StudentExamHistoryWorkspace(
-            key: ValueKey((_examLanguage, _examHistoryAttemptId)),
-            language: _examLanguage,
-            initialAttemptId: _examHistoryAttemptId,
+          final attemptId = _examHistoryAttemptId;
+          if (attemptId != null) {
+            return _StudentExamReview(
+              key: ValueKey(('exam-review', attemptId)),
+              attemptId: attemptId,
+            );
+          }
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('成績履歴を選択すると、採点結果が表示されます。'),
+            ),
           );
         }
         final usingApi = _apiExams.isNotEmpty;

@@ -199,6 +199,21 @@ void main() {
     );
     expect(find.text('採点結果').hitTestable(), findsOneWidget);
     expect(t.getTopLeft(find.text('採点結果')).dy, lessThan(400));
+    final historyRows = find.ancestor(
+      of: find.byTooltip('採点結果を表示'),
+      matching: find.byType(ListTile),
+    );
+    final tabRect = t.getRect(find.byType(SegmentedButton<bool>));
+    expect(historyRows, findsWidgets);
+    for (final row in historyRows.evaluate()) {
+      final rowRect = t.getRect(find.byWidget(row.widget));
+      expect(rowRect.left, greaterThanOrEqualTo(tabRect.left));
+      expect(rowRect.right, lessThanOrEqualTo(tabRect.right));
+    }
+    expect(
+      t.widgetList<ListTile>(historyRows).any((row) => row.selected),
+      isTrue,
+    );
     expect(find.text('結果を再確認'), findsNothing);
     expect(find.text('もう一度受験する'), findsNothing);
     expect(find.textContaining('第08回'), findsNothing);

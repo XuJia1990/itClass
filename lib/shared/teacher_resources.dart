@@ -1164,24 +1164,35 @@ class _TeacherAssessmentManagementState
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('問題・試験用紙・試験', style: Theme.of(context).textTheme.titleLarge),
-      if (_kind != _TeacherAssessmentKind.question)
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: true, label: Text('自分が作成')),
-            ButtonSegment(value: false, label: Text('すべて')),
-          ],
-          selected: {_mine},
-          onSelectionChanged: (values) {
-            setState(() => _mine = values.first);
-            unawaited(_load(page: 1));
-          },
+      const SizedBox(height: 24),
+      if (_kind != _TeacherAssessmentKind.question) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            style: SegmentedButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            ),
+            segments: const [
+              ButtonSegment(value: true, label: Text('自分が作成')),
+              ButtonSegment(value: false, label: Text('すべて')),
+            ],
+            selected: {_mine},
+            onSelectionChanged: (values) {
+              setState(() => _mine = values.first);
+              unawaited(_load(page: 1));
+            },
+          ),
         ),
+        const SizedBox(height: 20),
+      ],
       Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: 12,
+        runSpacing: 12,
         children: [
           for (final kind in _TeacherAssessmentKind.values)
             ChoiceChip(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               label: Text(kind.label),
               selected: kind == _kind,
               onSelected: (_) {
@@ -1191,7 +1202,7 @@ class _TeacherAssessmentManagementState
             ),
         ],
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 24),
       TextField(
         controller: _search,
         onSubmitted: (_) => _load(page: 1),
@@ -1204,7 +1215,7 @@ class _TeacherAssessmentManagementState
           ),
         ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 24),
       if (_loading)
         const LinearProgressIndicator()
       else if (_error != null)
@@ -1218,8 +1229,16 @@ class _TeacherAssessmentManagementState
       else
         for (final item in _items)
           Card(
+            margin: const EdgeInsets.only(bottom: 16),
             child: ListTile(
-              title: Text(_asString(item['title'])),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 12,
+              ),
+              title: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(_asString(item['title'])),
+              ),
               subtitle: Text(
                 '${_kind.statusLabel(_asInt(item['status']))}\n'
                 '${_asList(item['teachers']).map((teacher) => _responsibleTeacherLabel(ResourceTeacher.fromJson(_asMap(teacher)))).join('、')}',
@@ -1228,7 +1247,7 @@ class _TeacherAssessmentManagementState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_kind == _TeacherAssessmentKind.exam &&
-                      _asInt(item['status']) == 10)
+                      _asInt(item['status']) == 10) ...[
                     IconButton(
                       tooltip: '試しに受験',
                       icon: const Icon(Icons.play_arrow_outlined),
@@ -1240,6 +1259,8 @@ class _TeacherAssessmentManagementState
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                  ],
                   if (_kind == _TeacherAssessmentKind.question ||
                       item['editable'] == true)
                     IconButton(
@@ -1255,11 +1276,14 @@ class _TeacherAssessmentManagementState
               ),
             ),
           ),
+      const SizedBox(height: 8),
       Wrap(
-        spacing: 12,
+        spacing: 16,
+        runSpacing: 12,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(80, 44)),
             onPressed: _loading || _page <= 1
                 ? null
                 : () => _load(page: _page - 1),
@@ -1267,6 +1291,7 @@ class _TeacherAssessmentManagementState
           ),
           Text('$_page ページ / 全 $_total 件'),
           OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(80, 44)),
             onPressed: _loading || _page * 20 >= _total
                 ? null
                 : () => _load(page: _page + 1),

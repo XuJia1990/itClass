@@ -537,37 +537,34 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
   }
 }
 
-class _StudentExamHistoryWorkspace extends StatefulWidget {
-  const _StudentExamHistoryWorkspace({
+class _StudentExamHistoryList extends StatefulWidget {
+  const _StudentExamHistoryList({
     super.key,
     this.language,
-    this.initialAttemptId,
+    this.selectedAttemptId,
+    required this.onSelected,
   });
   final String? language;
-  final int? initialAttemptId;
+  final int? selectedAttemptId;
+  final ValueChanged<int> onSelected;
   @override
-  State<_StudentExamHistoryWorkspace> createState() =>
-      _StudentExamHistoryWorkspaceState();
+  State<_StudentExamHistoryList> createState() =>
+      _StudentExamHistoryListState();
 }
 
-class _StudentExamHistoryWorkspaceState
-    extends State<_StudentExamHistoryWorkspace>
-    with _NavigationRefresh<_StudentExamHistoryWorkspace> {
+class _StudentExamHistoryListState extends State<_StudentExamHistoryList>
+    with _NavigationRefresh<_StudentExamHistoryList> {
   @override
-  Future<void> onNavigationRefresh() async {
-    if (_selectedAttemptId == null) await _load();
-  }
+  Future<void> onNavigationRefresh() => _load();
 
   List<Map<String, dynamic>> _rows = [];
   int _page = 1;
   int _total = 0;
   bool _loading = false;
   String? _error;
-  int? _selectedAttemptId;
   @override
   void initState() {
     super.initState();
-    _selectedAttemptId = widget.initialAttemptId;
     unawaited(refreshFromNavigation());
   }
 
@@ -595,98 +592,80 @@ class _StudentExamHistoryWorkspaceState
     }
   }
 
+  void _openAttempt(Map<String, dynamic> row) {
+    final attemptId = _asInt(row['id']);
+    if (attemptId == null) return;
+    widget.onSelected(attemptId);
+    if (MediaQuery.sizeOf(context).width < 720) {
+      Scaffold.maybeOf(context)?.closeEndDrawer();
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => _selectedAttemptId != null
-      ? Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () {
-                  setState(() => _selectedAttemptId = null);
-                  unawaited(_load());
-                },
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('成績履歴の一覧'),
-              ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          const Expanded(
+            child: Text('成績履歴', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          IconButton(
+            tooltip: '更新',
+            onPressed: _loading ? null : () => _load(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      if (_loading) const LinearProgressIndicator(),
+      if (_error != null)
+        Text(_error!, style: const TextStyle(color: _AppPalette.coral)),
+      if (!_loading && _rows.isEmpty && _error == null)
+        const Text('受験履歴はありません。'),
+      for (final row in _rows)
+        Card(
+          color: widget.selectedAttemptId == _asInt(row['id'])
+              ? _AppPalette.wash
+              : null,
+          child: ListTile(
+            selected: widget.selectedAttemptId == _asInt(row['id']),
+            title: Text(_examDisplayTitle('${row['examTitle'] ?? ''}')),
+            subtitle: Text(
+              '${_learningLanguageLabel(_asString(row['programmingLanguage']))} · 受験 ${row['attemptNo'] ?? 1} · ${_attemptStatus(row['status'])}\n${_asInt(row['status']) == 30 ? '${row['totalScore']} / ${row['paperTotalScore']}点' : '最終得点は採点完了後に表示されます。'}',
             ),
-            Expanded(
-              child: _StudentExamReview(
-                key: ValueKey(_selectedAttemptId),
-                attemptId: _selectedAttemptId!,
-              ),
+            onTap: _asInt(row['status']) != 0 ? () => _openAttempt(row) : null,
+            trailing: IconButton(
+              tooltip: '採点結果を表示',
+              icon: const Icon(Icons.receipt_long_outlined),
+              onPressed: _asInt(row['status']) != 0
+                  ? () => _openAttempt(row)
+                  : null,
             ),
-          ],
-        )
-      : ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    '成績履歴',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '更新',
-                  onPressed: _loading ? null : () => _load(),
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            if (_loading) const LinearProgressIndicator(),
-            if (_error != null)
-              Text(_error!, style: const TextStyle(color: _AppPalette.coral)),
-            if (!_loading && _rows.isEmpty && _error == null)
-              const Text('受験履歴はありません。'),
-            for (final row in _rows)
-              Card(
-                child: ListTile(
-                  title: Text(_examDisplayTitle('${row['examTitle'] ?? ''}')),
-                  subtitle: Text(
-                    '${_learningLanguageLabel(_asString(row['programmingLanguage']))} · 受験 ${row['attemptNo'] ?? 1} · ${_attemptStatus(row['status'])}\n${_asInt(row['status']) == 30 ? '${row['totalScore']} / ${row['paperTotalScore']}点' : '最終得点は採点完了後に表示されます。'}',
-                  ),
-                  onTap: _asInt(row['status']) != 0
-                      ? () => setState(
-                          () => _selectedAttemptId = _asInt(row['id']),
-                        )
-                      : null,
-                  trailing: IconButton(
-                    tooltip: '採点結果を表示',
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    onPressed: _asInt(row['status']) != 0
-                        ? () => setState(
-                            () => _selectedAttemptId = _asInt(row['id']),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  tooltip: '前へ',
-                  onPressed: _loading || _page <= 1
-                      ? null
-                      : () => _load(page: _page - 1),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Text('$_page · 全 $_total 件'),
-                IconButton(
-                  tooltip: '次へ',
-                  onPressed: _loading || _page * 20 >= _total
-                      ? null
-                      : () => _load(page: _page + 1),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
-          ],
-        );
+          ),
+        ),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+            tooltip: '前へ',
+            onPressed: _loading || _page <= 1
+                ? null
+                : () => _load(page: _page - 1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Text('$_page · 全 $_total 件'),
+          IconButton(
+            tooltip: '次へ',
+            onPressed: _loading || _page * 20 >= _total
+                ? null
+                : () => _load(page: _page + 1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 // Course/chapter numbers belong to learning material, not exam display titles.

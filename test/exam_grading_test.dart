@@ -356,6 +356,12 @@ void main() {
       await tester.tap(find.text('成績履歴').first);
       await tester.pumpAndSettle();
       expect(find.text('過去のJava試験'), findsOneWidget);
+      final historyRow = find.widgetWithText(ListTile, '過去のJava試験');
+      final tabRect = tester.getRect(find.byType(SegmentedButton<bool>));
+      final historyRect = tester.getRect(historyRow);
+      expect(historyRect.top, greaterThan(tabRect.bottom));
+      expect(historyRect.left, greaterThanOrEqualTo(tabRect.left));
+      expect(historyRect.right, lessThanOrEqualTo(tabRect.right));
       answersVisible = false;
       final detail = find.byTooltip('採点結果を表示');
       await tester.tap(detail);
@@ -364,7 +370,12 @@ void main() {
       expect(find.text('得点：7.5 / 10点'), findsOneWidget);
       expect(find.textContaining('参考回答：'), findsNothing);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('成績履歴の一覧'), findsOneWidget);
+      expect(historyRow, findsOneWidget);
+      expect(tester.widget<ListTile>(historyRow).selected, isTrue);
+      expect(
+        tester.getTopLeft(find.text('先生コメント：具体例を追加しましょう')).dx,
+        greaterThan(tabRect.right),
+      );
       final historyRequest = requests.lastWhere(
         (request) => request.url.path.endsWith('/school/exam/attempt/page'),
       );

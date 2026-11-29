@@ -148,6 +148,22 @@ void main() {
             'paperTotalScore': 10,
             'answers': [],
           });
+        case 'exam/attempt/page':
+          return ok({
+            'list': [
+              {
+                'id': 1,
+                'examId': 1,
+                'examTitle': '保存確認テスト',
+                'programmingLanguage': 'JAVA',
+                'status': attemptStatus,
+                'attemptNo': 1,
+                'totalScore': 10,
+                'paperTotalScore': 10,
+              },
+            ],
+            'total': 1,
+          });
         default:
           throw StateError('Unexpected endpoint $path');
       }

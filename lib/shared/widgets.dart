@@ -4105,6 +4105,7 @@ class _UserRoleManagementWorkspaceState
         for (final student in _managedStudents)
           _UserRoleCard(
             name: student.name,
+            accountNo: student.accountNo ?? '',
             email: student.email,
             role: '学生',
             status: student.status,
@@ -4173,6 +4174,7 @@ class _UserRoleManagementWorkspaceState
 class _UserRoleCard extends StatelessWidget {
   const _UserRoleCard({
     required this.name,
+    required this.accountNo,
     required this.email,
     required this.role,
     required this.status,
@@ -4180,6 +4182,7 @@ class _UserRoleCard extends StatelessWidget {
   });
 
   final String name;
+  final String accountNo;
   final String email;
   final String role;
   final String status;
@@ -4191,7 +4194,17 @@ class _UserRoleCard extends StatelessWidget {
       child: ListTile(
         leading: CircleAvatar(child: Text(name.substring(0, 1))),
         title: Text(name),
-        subtitle: Text('$email\n$status · $phone · パスワード設定済み'),
+        subtitle: Text(
+          [
+            if (accountNo.isNotEmpty) accountNo,
+            if (email.isNotEmpty && email != accountNo) email,
+            [
+              status,
+              phone,
+              'パスワード設定済み',
+            ].where((value) => value.isNotEmpty).join(' · '),
+          ].join('\n'),
+        ),
         isThreeLine: true,
         trailing: Chip(
           label: Text(role),
@@ -4502,16 +4515,40 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
           newPassword: _passwordController.text,
         );
       } else {
+        final section = widget.section;
         final profile = await ItClassApi.instance.updateProfile(
           realName: _savedRealName,
-          nickname: _nameController.text.trim(),
-          email: _emailController.text.trim(),
-          avatar: _avatarController.text.trim(),
-          mobile: _phoneController.text.trim(),
-          programmingLanguage: _basicInfoController.text.trim(),
+          nickname: section == ProfileSettingSection.profile
+              ? _nameController.text.trim()
+              : _savedNickname,
+          email: section == ProfileSettingSection.profile
+              ? _emailController.text.trim()
+              : _savedEmail,
+          avatar: section == ProfileSettingSection.avatar
+              ? _avatarController.text.trim()
+              : _savedAvatar,
+          mobile: section == ProfileSettingSection.contact
+              ? _phoneController.text.trim()
+              : _savedPhone,
+          programmingLanguage: section == ProfileSettingSection.basicInfo
+              ? _basicInfoController.text.trim()
+              : _savedBasicInfo,
         );
         if (!mounted) return;
-        _applyProfile(profile);
+        _applyProfile(profile, preserveDrafts: true);
+        switch (section) {
+          case ProfileSettingSection.profile:
+            _nameController.text = profile.nickname;
+            _emailController.text = profile.email;
+          case ProfileSettingSection.avatar:
+            _avatarController.text = profile.avatar;
+          case ProfileSettingSection.contact:
+            _phoneController.text = profile.mobile;
+          case ProfileSettingSection.basicInfo:
+            _basicInfoController.text = profile.programmingLanguage;
+          case ProfileSettingSection.password:
+            break;
+        }
       }
       if (!mounted) return;
       setState(() {

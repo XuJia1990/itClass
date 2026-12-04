@@ -518,6 +518,6 @@ enum LearningMode { video, document, questionBank }
 
 enum UploadMaterialType { video, pdf, test }
 
-enum ProfileSettingSection { profile, avatar, password, contact, basicInfo }
+enum ProfileSettingSection { profile, avatar, password, contact }
 
 enum SystemManagementSection { createStudent, allStudents }

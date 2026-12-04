@@ -277,7 +277,11 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
 }
 
 class _GradingFilterField extends StatelessWidget {
-  const _GradingFilterField({required this.label, required this.child});
+  const _GradingFilterField({
+    super.key,
+    required this.label,
+    required this.child,
+  });
 
   final String label;
   final Widget child;

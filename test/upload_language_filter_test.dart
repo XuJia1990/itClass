@@ -389,12 +389,10 @@ void main() {
           ).url.queryParameters['programmingLanguages'],
           'Flutter',
         );
-        await tap(tester, find.widgetWithText(ChoiceChip, '試験用紙'));
+        expect(find.widgetWithText(ChoiceChip, '試験用紙'), findsNothing);
         expect(
-          last(
-            '/exam-teacher/paper/page',
-          ).url.queryParameters['programmingLanguages'],
-          'Flutter',
+          requests.where((r) => r.url.path.endsWith('/paper/page')),
+          isEmpty,
         );
         await tap(tester, find.widgetWithText(ChoiceChip, '問題'));
         expect(
@@ -442,6 +440,9 @@ void main() {
       await mount(tester, 1280);
       await selectType(tester, 'テストアップロード', 1280);
       expectUploadLanguage('Flutter');
+      expect(fieldValue(tester, '制限時間（分・任意）'), isEmpty);
+      expect(fieldValue(tester, '受験可能回数（任意）'), isEmpty);
+      expect(find.textContaining('制限なし'), findsNothing);
       expect(find.text('担当講師（1名以上・複数選択可）'), findsNothing);
       await reveal(tester, lessonPicker());
       expect(fieldValue(tester, 'テスト名'), 'Flutter講義資料1 テスト');
@@ -465,6 +466,8 @@ void main() {
       expect(exam['paperId'], 999);
       expect(exam['title'], 'Flutter講義資料2 テスト');
       expect(exam['description'], 'Flutter');
+      expect(exam['durationMinutes'], 0);
+      expect(exam['maxAttempts'], 0);
       for (final payload in [question, paper, exam]) {
         expect(payload.containsKey('teacherAccountIds'), isFalse);
       }

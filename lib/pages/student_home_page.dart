@@ -614,7 +614,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
         );
       case StudentSection.settings:
         return _settingsMiddlePanel(
-          includeBasicInfo: false,
           selected: _settingSection,
           onSelect: (section) => setState(() => _settingSection = section),
         );
@@ -800,7 +799,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
           initialEmail: ItClassSession.current?.email ?? '',
           initialPhone: ItClassSession.current?.mobile ?? '',
           initialAvatar: ItClassSession.current?.avatar ?? '',
-          initialBasicInfo: ItClassSession.current?.programmingLanguage ?? '',
+          initialProgrammingLanguage:
+              ItClassSession.current?.programmingLanguage ?? '',
           section: _settingSection,
           onProfileChanged: (profile) {
             setState(() => ItClassSession.updateProfile(profile));

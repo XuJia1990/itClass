@@ -2491,23 +2491,26 @@ class _LessonSectionCard extends StatelessWidget {
 enum _NoticeTone { success, warning }
 
 class _StatusPill extends StatelessWidget {
-  const _StatusPill(this.label);
+  const _StatusPill(this.label, {this.warning = false});
 
   final String label;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFF6FF),
+        color: warning ? const Color(0xFFFFF7ED) : const Color(0xFFEFF6FF),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0xFFBFDBFE)),
+        border: Border.all(
+          color: warning ? const Color(0xFFFDBA74) : const Color(0xFFBFDBFE),
+        ),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF1D4ED8),
+        style: TextStyle(
+          color: warning ? const Color(0xFF9A3412) : const Color(0xFF1D4ED8),
           fontSize: 12,
           fontWeight: FontWeight.w800,
         ),
@@ -2945,9 +2948,9 @@ class _UploadLanguageDisplay extends StatelessWidget {
   final String language;
 
   @override
-  Widget build(BuildContext context) => InputDecorator(
+  Widget build(BuildContext context) => _GradingFilterField(
     key: const ValueKey('upload-language-display'),
-    decoration: const InputDecoration(labelText: '学習言語'),
+    label: '学習言語',
     child: Text(language.isEmpty ? '未選択' : _learningLanguageLabel(language)),
   );
 }
@@ -2983,8 +2986,8 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   final _testTitleController = TextEditingController();
   final _testCategoryController = TextEditingController();
   String get _uploadLanguage => _filteredLanguages.firstOrNull ?? '';
-  final _durationController = TextEditingController(text: '0');
-  final _attemptsController = TextEditingController(text: '0');
+  final _durationController = TextEditingController();
+  final _attemptsController = TextEditingController();
   int? _selectedTestLessonId;
   String _defaultTestTitle = '';
   String _defaultTestCategory = '';
@@ -3118,8 +3121,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
                       controller: _durationController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: '制限時間（分）',
-                        helperText: '0 = 時間制限なし',
+                        labelText: '制限時間（分・任意）',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -3127,8 +3129,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
                       controller: _attemptsController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: '受験可能回数',
-                        helperText: '0 = 回数制限なし',
+                        labelText: '受験可能回数（任意）',
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -3162,7 +3163,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
               onUpload: _uploadDraftTest,
             ),
           ),
-          if (_savingTest) const Text('問題・試験用紙・試験を保存中です…'),
+          if (_savingTest) const Text('テストを保存中です…'),
           const SizedBox(height: 24),
           _TeacherAssessmentManagement(
             key: ValueKey(_assessmentRevision),
@@ -3295,10 +3296,10 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   Future<void> _uploadDraftTest() async {
     if (_savingTest || _generatingQuestions || _draftQuestions.isEmpty) return;
     final title = _testTitleController.text.trim();
-    final duration = int.tryParse(_durationController.text.trim());
-    final attempts = int.tryParse(_attemptsController.text.trim());
+    final duration = _parseExamLimit(_durationController.text);
+    final attempts = _parseExamLimit(_attemptsController.text);
     if (duration == null || duration < 0 || attempts == null || attempts < 0) {
-      _notice('制限時間と受験回数は0以上の整数を入力してください。0は無制限です。');
+      _notice('制限時間と受験回数には0以上の整数を入力してください。');
       return;
     }
     if (title.isEmpty ||
@@ -3370,7 +3371,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       );
       if (_savedPaperId! <= 0) {
         _savedPaperId = null;
-        throw const ApiException('試験用紙の保存結果を確認できませんでした。');
+        throw const ApiException('テストに必要な出題内容を保存できませんでした。');
       }
       final examId = await ItClassApi.instance.createAndPublishExam(
         paperId: _savedPaperId!,
@@ -4229,7 +4230,6 @@ class _UserRoleCard extends StatelessWidget {
 Widget _settingsMiddlePanel({
   required ProfileSettingSection selected,
   required ValueChanged<ProfileSettingSection> onSelect,
-  bool includeBasicInfo = true,
 }) {
   return _HistoryPanel(
     title: '設定項目',
@@ -4262,14 +4262,6 @@ Widget _settingsMiddlePanel({
         detail: '学校アカウントの電話番号を変更します。',
         onTap: () => onSelect(ProfileSettingSection.contact),
       ),
-      if (includeBasicInfo)
-        _CompactListCard(
-          selected: selected == ProfileSettingSection.basicInfo,
-          title: 'アカウント情報',
-          subtitle: 'プログラミング言語',
-          detail: 'オンライン教室アカウントの学習言語を変更します。',
-          onTap: () => onSelect(ProfileSettingSection.basicInfo),
-        ),
     ],
   );
 }
@@ -4283,7 +4275,7 @@ class _ProfileSettingsWorkspace extends StatefulWidget {
     required this.initialEmail,
     required this.initialPhone,
     required this.initialAvatar,
-    required this.initialBasicInfo,
+    required this.initialProgrammingLanguage,
     required this.section,
     required this.onProfileChanged,
   });
@@ -4295,7 +4287,7 @@ class _ProfileSettingsWorkspace extends StatefulWidget {
   final String initialEmail;
   final String initialPhone;
   final String initialAvatar;
-  final String initialBasicInfo;
+  final String initialProgrammingLanguage;
   final ProfileSettingSection section;
   final ValueChanged<MemberProfile> onProfileChanged;
 
@@ -4318,14 +4310,13 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
   late final TextEditingController _avatarController;
   late final TextEditingController _phoneController;
   late final TextEditingController _emailController;
-  late final TextEditingController _basicInfoController;
   late String _savedName;
   late String _savedNickname;
   late String _savedEmail;
   late String _savedPhone;
   late String _savedAvatar;
   late String _savedRealName;
-  late String _savedBasicInfo;
+  late String _savedProgrammingLanguage;
   bool _loadingProfile = false;
   bool _saving = false;
 
@@ -4336,7 +4327,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
     _avatarController = TextEditingController(text: widget.initialAvatar);
     _phoneController = TextEditingController(text: widget.initialPhone);
     _emailController = TextEditingController(text: widget.initialEmail);
-    _basicInfoController = TextEditingController(text: widget.initialBasicInfo);
     _savedName = widget.initialNickname.trim().isEmpty
         ? widget.initialRealName
         : widget.initialNickname;
@@ -4345,7 +4335,7 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
     _savedPhone = widget.initialPhone;
     _savedAvatar = widget.initialAvatar;
     _savedRealName = widget.initialRealName;
-    _savedBasicInfo = widget.initialBasicInfo;
+    _savedProgrammingLanguage = widget.initialProgrammingLanguage;
     unawaited(refreshFromNavigation());
   }
 
@@ -4358,7 +4348,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
     _avatarController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
-    _basicInfoController.dispose();
     super.dispose();
   }
 
@@ -4538,9 +4527,7 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
           mobile: section == ProfileSettingSection.contact
               ? _phoneController.text.trim()
               : _savedPhone,
-          programmingLanguage: section == ProfileSettingSection.basicInfo
-              ? _basicInfoController.text.trim()
-              : _savedBasicInfo,
+          programmingLanguage: _savedProgrammingLanguage,
         );
         if (!mounted) return;
         _applyProfile(profile, preserveDrafts: true);
@@ -4552,8 +4539,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
             _avatarController.text = profile.avatar;
           case ProfileSettingSection.contact:
             _phoneController.text = profile.mobile;
-          case ProfileSettingSection.basicInfo:
-            _basicInfoController.text = profile.programmingLanguage;
           case ProfileSettingSection.password:
             break;
         }
@@ -4605,7 +4590,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
       _oldPasswordController.clear();
       _avatarController.text = _savedAvatar;
       _phoneController.text = _savedPhone;
-      _basicInfoController.text = _savedBasicInfo;
     });
   }
 
@@ -4624,9 +4608,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
       if (!preserveDrafts || _avatarController.text == _savedAvatar) {
         _avatarController.text = profile.avatar;
       }
-      if (!preserveDrafts || _basicInfoController.text == _savedBasicInfo) {
-        _basicInfoController.text = profile.programmingLanguage;
-      }
       _savedName = profile.nickname.trim().isEmpty
           ? profile.realName
           : profile.nickname;
@@ -4634,7 +4615,7 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
       _savedEmail = profile.email;
       _savedPhone = profile.mobile;
       _savedAvatar = profile.avatar;
-      _savedBasicInfo = profile.programmingLanguage;
+      _savedProgrammingLanguage = profile.programmingLanguage;
     });
     widget.onProfileChanged(profile);
   }
@@ -4750,17 +4731,6 @@ class _ProfileSettingsWorkspaceState extends State<_ProfileSettingsWorkspace>
             ),
           ),
         ];
-      case ProfileSettingSection.basicInfo:
-        return [
-          TextField(
-            controller: _basicInfoController,
-            maxLines: 1,
-            decoration: const InputDecoration(
-              labelText: 'プログラミング言語',
-              prefixIcon: Icon(Icons.badge_outlined),
-            ),
-          ),
-        ];
     }
   }
 }
@@ -4807,8 +4777,6 @@ IconData _profileSectionIcon(ProfileSettingSection section) {
       return Icons.lock_rounded;
     case ProfileSettingSection.contact:
       return Icons.phone_rounded;
-    case ProfileSettingSection.basicInfo:
-      return Icons.badge_rounded;
   }
 }
 
@@ -4822,8 +4790,6 @@ String _profileSectionTitle(ProfileSettingSection section) {
       return 'パスワード';
     case ProfileSettingSection.contact:
       return '連絡先';
-    case ProfileSettingSection.basicInfo:
-      return '基本情報';
   }
 }
 

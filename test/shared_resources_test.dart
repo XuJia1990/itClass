@@ -733,6 +733,14 @@ void main() {
       await tester.pumpAndSettle();
       await _tapAndSettle(tester, find.text('教材・テストアップロード'));
       expect(find.text('一覧の古い動画タイトル'), findsOneWidget);
+      final stoppedBadge = find.descendant(
+        of: find.byType(ListTile),
+        matching: find.text('停用中'),
+      );
+      expect(
+        tester.widget<Text>(stoppedBadge).style!.color,
+        const Color(0xFF9A3412),
+      );
       expect(detailReads, 0);
       final edit = find.byTooltip('詳細を取得して編集');
       await tester.ensureVisible(edit);
@@ -768,10 +776,13 @@ void main() {
             widget is TextField && widget.decoration?.labelText == 'タイトル',
       );
       expect(tester.widget<TextField>(title).controller!.text, 'A先生の最新動画');
+      expect(tester.widget<TextField>(title).maxLines, isNull);
       await tester.enterText(title, 'B先生の編集');
+      await tester.ensureVisible(find.text('学生に公開'));
+      await tester.pumpAndSettle();
       await _tapAndSettle(tester, save);
 
-      expect(find.text('編集内容が競合しました'), findsOneWidget);
+      expect(find.text('編集内容が競合しました').hitTestable(), findsOneWidget);
       expect(tester.widget<FilledButton>(save).onPressed, isNull);
       expect(tester.widget<TextField>(title).controller!.text, 'B先生の編集');
       await tester.tap(save); // Disabled: even another click cannot overwrite.

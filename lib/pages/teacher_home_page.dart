@@ -333,7 +333,8 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
           initialEmail: ItClassSession.current?.email ?? '',
           initialPhone: ItClassSession.current?.mobile ?? '',
           initialAvatar: ItClassSession.current?.avatar ?? '',
-          initialBasicInfo: ItClassSession.current?.programmingLanguage ?? '',
+          initialProgrammingLanguage:
+              ItClassSession.current?.programmingLanguage ?? '',
           section: _settingSection,
           onProfileChanged: (profile) {
             setState(() => ItClassSession.updateProfile(profile));

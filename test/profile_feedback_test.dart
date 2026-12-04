@@ -67,6 +67,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('設定').first);
         await t.pumpAndSettle();
+        expect(find.text('アカウント情報'), findsNothing);
         await t.tap(find.text('連絡先').first);
         await t.pumpAndSettle();
         await t.enterText(
@@ -81,6 +82,7 @@ void main() {
         expect(writes, hasLength(1));
         expect(writes.single['nickname'], '更新した名前');
         expect(writes.single['mobile'], '09012345678');
+        expect(writes.single['programmingLanguage'], 'Flutter');
 
         await t.enterText(
           find.widgetWithText(TextField, 'メール'),

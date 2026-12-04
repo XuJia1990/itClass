@@ -244,10 +244,8 @@ void main() {
               .map((item) => item.value),
           ['', 'Java'],
         );
-        final statuses = tester.widget<DropdownButtonFormField<int>>(
-          find.byType(DropdownButtonFormField<int>),
-        );
-        expect(statuses.initialValue, -1);
+        expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+        expect(find.text('採点状況'), findsNothing);
         final initialRequest = requests.lastWhere(
           (request) => request.url.path.endsWith('/exam-teacher/attempt/page'),
         );

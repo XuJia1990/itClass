@@ -5,6 +5,7 @@ class _ResponsiveShell extends StatelessWidget {
     required this.profileName,
     required this.profileRole,
     this.profileAvatar = '',
+    this.showLearningReminder = true,
     required this.items,
     required this.activeIndex,
     required this.onSelect,
@@ -17,6 +18,7 @@ class _ResponsiveShell extends StatelessWidget {
   final String profileName;
   final String profileRole;
   final String profileAvatar;
+  final bool showLearningReminder;
   final List<MenuItem> items;
   final int activeIndex;
   final ValueChanged<int> onSelect;
@@ -41,6 +43,7 @@ class _ResponsiveShell extends StatelessWidget {
                   profileName: profileName,
                   profileRole: profileRole,
                   profileAvatar: profileAvatar,
+                  showLearningReminder: showLearningReminder,
                   items: items,
                   notificationIndices: notificationIndices,
                   activeIndex: activeIndex,
@@ -84,6 +87,7 @@ class _ResponsiveShell extends StatelessWidget {
               profileName: profileName,
               profileRole: profileRole,
               profileAvatar: profileAvatar,
+              showLearningReminder: showLearningReminder,
               items: items,
               notificationIndices: notificationIndices,
               activeIndex: activeIndex,
@@ -136,6 +140,7 @@ class _SideMenu extends StatelessWidget {
     required this.profileName,
     required this.profileRole,
     this.profileAvatar = '',
+    required this.showLearningReminder,
     required this.items,
     required this.activeIndex,
     required this.onSelect,
@@ -147,6 +152,7 @@ class _SideMenu extends StatelessWidget {
   final String profileName;
   final String profileRole;
   final String profileAvatar;
+  final bool showLearningReminder;
   final List<MenuItem> items;
   final int activeIndex;
   final ValueChanged<int> onSelect;
@@ -214,34 +220,36 @@ class _SideMenu extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.78),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: _AppPalette.line),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.local_florist_rounded,
-                      color: _AppPalette.teal,
-                      size: 20,
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '今日の学習を続けましょう',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
+              if (showLearningReminder) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: _AppPalette.line),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.local_florist_rounded,
+                        color: _AppPalette.teal,
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '今日の学習を続けましょう',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
               for (var i = 0; i < items.length; i++)
                 _MenuTile(
                   item: items[i],

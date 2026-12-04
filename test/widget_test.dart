@@ -274,6 +274,7 @@ void main() {
     expect(find.text('コード採点'), findsWidgets);
     expect(find.text('AI教室'), findsWidgets);
     expect(find.text('テスト'), findsWidgets);
+    expect(find.text('今日の学習を続けましょう'), findsOneWidget);
   });
 
   testWidgets('opens teacher workspace', (tester) async {
@@ -285,6 +286,7 @@ void main() {
     expect(find.text('学生のAI質問対応'), findsWidgets);
     expect(find.text('成績確認'), findsWidgets);
     expect(find.text('システム管理'), findsWidgets);
+    expect(find.text('今日の学習を続けましょう'), findsNothing);
   });
 
   testWidgets('desktop side menu does not return to login page', (

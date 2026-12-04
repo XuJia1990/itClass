@@ -36,6 +36,17 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
   final List<TeacherRequest> _requests = [];
 
   List<StudentProfile> get _teacherStudents => _studentsFromApi;
+  int? get _selectedQuestionId =>
+      _requests.isEmpty ? null : _requests[_selectedRequest].questionId;
+
+  void _sortRequests(int? selectedId) {
+    _requests.sort((a, b) {
+      if (a.answered != b.answered) return a.answered ? 1 : -1;
+      return (b.questionId ?? 0).compareTo(a.questionId ?? 0);
+    });
+    final index = _requests.indexWhere((item) => item.questionId == selectedId);
+    _selectedRequest = index < 0 ? 0 : index;
+  }
 
   @override
   void initState() {
@@ -63,6 +74,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
       profileName: '${ItClassSession.current?.displayName ?? ''}（先生）',
       profileRole: '先生',
       profileAvatar: ItClassSession.current?.avatar ?? '',
+      showLearningReminder: false,
       activeIndex: TeacherSection.values.indexOf(_section),
       items: _teacherMenu,
       notificationIndices: {
@@ -134,7 +146,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
         );
       case TeacherSection.studentMessages:
         return _HistoryPanel(
-          title: '学生（直接チャット）',
+          title: '学生',
           children: [
             Align(
               alignment: Alignment.centerRight,
@@ -346,6 +358,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
       if (!mounted) return;
       _questionWriteVersion++;
       setState(() {
+        final selectedId = _selectedQuestionId;
         final index = _requests.indexWhere(
           (item) => item.questionId == request.questionId,
         );
@@ -363,13 +376,11 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
             ],
           );
         }
-        if (_requests.isNotEmpty &&
-            _requests[_selectedRequest.clamp(0, _requests.length - 1)]
-                    .questionId ==
-                request.questionId &&
+        if (selectedId == request.questionId &&
             _replyInput.text.trim() == text) {
           _replyInput.clear();
         }
+        _sortRequests(selectedId);
       });
       ScaffoldMessenger.of(
         context,
@@ -383,7 +394,13 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
         final index = _requests.indexWhere(
           (item) => item.questionId == request.questionId,
         );
-        if (index >= 0) setState(() => _requests[index] = updated);
+        if (index >= 0) {
+          setState(() {
+            final selectedId = _selectedQuestionId;
+            _requests[index] = updated;
+            _sortRequests(selectedId);
+          });
+        }
       } catch (error) {
         if (mounted) {
           ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -427,18 +444,12 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
         _questionsReloadQueued = true;
         return;
       }
-      final selectedId = _requests.isEmpty
-          ? null
-          : _requests[_selectedRequest.clamp(0, _requests.length - 1)]
-                .questionId;
+      final selectedId = _selectedQuestionId;
       setState(() {
         _requests
           ..clear()
           ..addAll(page.list);
-        final index = _requests.indexWhere(
-          (item) => item.questionId == selectedId,
-        );
-        _selectedRequest = index < 0 ? 0 : index;
+        _sortRequests(selectedId);
       });
     } catch (error) {
       if (mounted) {

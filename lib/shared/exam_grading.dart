@@ -80,7 +80,6 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
   List<SchoolClassroom> _classrooms = [];
   int _page = 1;
   int _total = 0;
-  int? _status;
   String? _language;
   bool _loading = false;
   String? _error;
@@ -110,7 +109,6 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
     try {
       final result = await ItClassApi.instance.teacherAttemptPage(
         pageNo: _page,
-        status: _status,
         programmingLanguage: _language,
       );
       if (mounted && generation == _generation) {
@@ -183,26 +181,6 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: stacked ? constraints.maxWidth : 180,
-                    child: _GradingFilterField(
-                      label: '採点状況',
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _status ?? -1,
-                        isExpanded: true,
-                        decoration: const InputDecoration(),
-                        items: const [
-                          DropdownMenuItem(value: -1, child: Text('すべて')),
-                          DropdownMenuItem(value: 20, child: Text('採点待ち')),
-                          DropdownMenuItem(value: 30, child: Text('採点済み')),
-                        ],
-                        onChanged: (value) {
-                          setState(() => _status = value == -1 ? null : value);
-                          unawaited(_load(page: 1));
-                        },
-                      ),
-                    ),
-                  ),
                   OutlinedButton.icon(
                     onPressed: _loading ? null : () => _load(),
                     style: OutlinedButton.styleFrom(
@@ -241,7 +219,7 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
                 Text('該当する答案はありません。', textAlign: TextAlign.center),
                 SizedBox(height: 8),
                 Text(
-                  '学習言語や採点状況を変更すると、ほかの答案を確認できます。',
+                  '学習言語を変更すると、ほかの答案を確認できます。',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: _AppPalette.muted),
                 ),

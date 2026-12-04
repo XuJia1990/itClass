@@ -25,6 +25,7 @@ void main() {
   var failReplyRefresh = false;
   var failReply = false;
   var extraQuestion = false;
+  var includeAnsweredQuestions = false;
   Completer<http.Response>? pendingReply;
   Completer<http.Response>? pendingHistory;
   Map<String, dynamic> question() => {
@@ -35,6 +36,16 @@ void main() {
     'status': replies.isEmpty ? 20 : 30,
     'teacherAnswer': replies.isEmpty ? null : replies.last['answer'],
     'teacherReplies': List.of(replies),
+  };
+  Map<String, dynamic> answeredQuestion(int id) => {
+    ...question(),
+    'id': id,
+    'questionContent': '回答済みの質問$id',
+    'status': 30,
+    'teacherAnswer': '既存の回答',
+    'teacherReplies': [
+      {'id': id, 'answer': '既存の回答'},
+    ],
   };
   Map<String, dynamic> message(int id, {int conversation = 1}) => {
     'id': id,
@@ -55,6 +66,7 @@ void main() {
     failReplyRefresh = false;
     failReply = false;
     extraQuestion = false;
+    includeAnsweredQuestions = false;
     pendingReply = null;
     pendingHistory = null;
     ItClassSession.current = AuthSession.fromJson({
@@ -77,6 +89,7 @@ void main() {
         case '/app-api/school/ai-teacher/question/page':
           return envelope({
             'list': [
+              if (includeAnsweredQuestions) answeredQuestion(13),
               if (extraQuestion)
                 {
                   ...question(),
@@ -86,8 +99,12 @@ void main() {
                   'teacherAnswer': null,
                 },
               question(),
+              if (includeAnsweredQuestions) answeredQuestion(10),
             ],
-            'total': extraQuestion ? 2 : 1,
+            'total':
+                1 +
+                (extraQuestion ? 1 : 0) +
+                (includeAnsweredQuestions ? 2 : 0),
           });
         case '/app-api/school/ai-teacher/question/get':
           return envelope(
@@ -203,6 +220,33 @@ void main() {
   });
 
   testWidgets(
+    'AI questions show unanswered first, newest first in each group',
+    (tester) async {
+      extraQuestion = true;
+      includeAnsweredQuestions = true;
+      await mount(tester);
+
+      void expectOrder(List<String> questions) {
+        final positions = questions.map((question) {
+          return tester.getTopLeft(find.text(question).first).dy;
+        }).toList();
+        expect(positions, orderedEquals([...positions]..sort()));
+      }
+
+      expectOrder(['新しく届いた質問', '配列とは？', '回答済みの質問13', '回答済みの質問10']);
+      await tester.tap(find.text('配列とは？').first);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '移動後も表示される回答');
+      await tester.tap(find.text('学生へ回答'));
+      await tester.pumpAndSettle();
+
+      expectOrder(['新しく届いた質問', '回答済みの質問13', '配列とは？', '回答済みの質問10']);
+      expect(find.text('1件未対応'), findsOneWidget);
+      expect(find.text('移動後も表示される回答'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'unanswered dots survive reading and failed replies and clear after success',
     (tester) async {
       final semantics = tester.ensureSemantics();
@@ -315,6 +359,8 @@ void main() {
       await mount(tester);
       await tester.tap(find.text('学生チャット'));
       await tester.pumpAndSettle();
+      expect(find.text('学生'), findsOneWidget);
+      expect(find.text('学生（直接チャット）'), findsNothing);
       expect(find.text('履歴メッセージ101'), findsOneWidget);
       expect(find.text('履歴メッセージ102'), findsOneWidget);
       expect(find.text('佐藤さん'), findsOneWidget);

@@ -241,9 +241,9 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
             ),
             _CompactListCard(
               selected: _uploadType == UploadMaterialType.test,
-              title: 'テストアップロード',
+              title: 'テスト作成',
               subtitle: '選択問題',
-              detail: 'AI生成・先生確認・編集後にテストをアップロードします。',
+              detail: '問題を作成・確認し、テストを公開します。',
               onTap: () =>
                   setState(() => _uploadType = UploadMaterialType.test),
             ),

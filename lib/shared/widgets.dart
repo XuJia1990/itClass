@@ -3666,10 +3666,7 @@ class _TeacherTestUploadPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'テストアップロード',
-              style: TextStyle(fontWeight: FontWeight.w900),
-            ),
+            const Text('テスト作成', style: TextStyle(fontWeight: FontWeight.w900)),
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -3790,7 +3787,7 @@ class _TeacherTestUploadPanel extends StatelessWidget {
               const _InlineNotice(
                 tone: _NoticeTone.warning,
                 title: '生成前',
-                message: 'AI生成後、先生が確認し、必要な箇所を編集してからアップロードできます。',
+                message: 'AI生成後、問題を確認・編集してからテストを保存できます。',
               ),
             ] else ...[
               const SizedBox(height: 18),

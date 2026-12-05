@@ -145,7 +145,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: TeacherHomePage()));
     await tester.pumpAndSettle();
     if (width < 980) await tap(tester, find.byTooltip('Open navigation menu'));
-    await tap(tester, find.text('教材・テストアップロード'));
+    await tap(tester, find.text('教材管理・テスト作成'));
   }
 
   Future<void> selectLanguage(WidgetTester tester, String language) async {
@@ -356,7 +356,7 @@ void main() {
           ).url.queryParameters['programmingLanguages'],
           'Flutter',
         );
-        await selectType(tester, 'テストアップロード', width);
+        await selectType(tester, 'テスト作成', width);
         await reveal(tester, find.text('試験'));
         expect(find.text('試験'), findsOneWidget);
         expect(find.byType(SegmentedButton<bool>), findsNothing);
@@ -410,7 +410,7 @@ void main() {
         requests.where((r) => r.url.path.endsWith('/teacher-page')),
         isEmpty,
       );
-      await selectType(tester, 'テストアップロード', 1280);
+      await selectType(tester, 'テスト作成', 1280);
       expect(
         requests.where((r) => r.url.path.endsWith('/exam-teacher/exam/page')),
         isEmpty,
@@ -423,7 +423,7 @@ void main() {
     'All uses first assigned language for test materials and saved payload',
     (tester) async {
       await mount(tester, 1280);
-      await selectType(tester, 'テストアップロード', 1280);
+      await selectType(tester, 'テスト作成', 1280);
       expectUploadLanguage('Flutter');
       expect(fieldValue(tester, '制限時間（分・任意）'), isEmpty);
       expect(find.textContaining('受験可能回数'), findsNothing);
@@ -465,7 +465,7 @@ void main() {
     (tester) async {
       languages = ['Flutter', 'PHP', 'Ruby'];
       await mount(tester, 1280);
-      await selectType(tester, 'テストアップロード', 1280);
+      await selectType(tester, 'テスト作成', 1280);
       await selectLanguage(tester, 'Flutter');
       await reveal(tester, lessonPicker());
       expect(fieldValue(tester, 'テスト名'), 'Flutter講義資料1 テスト');
@@ -502,7 +502,7 @@ void main() {
       await mount(tester, 1280);
       documentsGate = Completer<void>();
       // Keep the document request pending while changing the filter.
-      await tester.tap(find.text('テストアップロード'));
+      await tester.tap(find.text('テスト作成'));
       await tester.pump();
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pump(const Duration(seconds: 1));
@@ -515,7 +515,7 @@ void main() {
       await tester.enterText(field('テスト名'), 'カスタム試験名');
       await tester.enterText(field('分類'), '第1章');
       await selectType(tester, '動画アップロード', 1280);
-      await selectType(tester, 'テストアップロード', 1280);
+      await selectType(tester, 'テスト作成', 1280);
       await reveal(tester, lessonPicker());
       expect(fieldValue(tester, 'テスト名'), 'カスタム試験名');
       expect(fieldValue(tester, '分類'), '第1章');
@@ -528,7 +528,7 @@ void main() {
     (tester) async {
       await mount(tester, 1280);
       await selectLanguage(tester, 'Flutter');
-      await selectType(tester, 'テストアップロード', 1280);
+      await selectType(tester, 'テスト作成', 1280);
       await tap(tester, find.text('AIで選択問題を生成'));
       await selectLanguage(tester, 'PHP');
       expect(find.text('学習言語を変更しますか？'), findsOneWidget);

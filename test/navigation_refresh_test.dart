@@ -167,7 +167,7 @@ void main() {
                 '学生のAI質問対応': ['ai-teacher/question/page'],
                 '成績確認': ['classroom/my-list', 'exam-teacher/attempt/page'],
                 '学生チャット': ['chat/conversation/page', 'chat/message/page'],
-                '教材・テストアップロード': [
+                '教材管理・テスト作成': [
                   'classroom/my-list',
                   'course-video/teacher-page',
                 ],

@@ -643,7 +643,7 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: TeacherHomePage()));
       await tester.pumpAndSettle();
-      await _tapAndSettle(tester, find.text('教材・テストアップロード'));
+      await _tapAndSettle(tester, find.text('教材管理・テスト作成'));
       await _tapAndSettle(tester, find.text(tab));
       expect(find.text('共有教材'), findsOneWidget);
       expect(find.byTooltip('詳細を取得して編集'), findsNothing);

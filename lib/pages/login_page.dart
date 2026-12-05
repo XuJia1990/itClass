@@ -88,7 +88,7 @@ class LoginPage extends StatelessWidget {
                                   const SizedBox(height: 14),
                                   _RoleLoginCard(
                                     title: '先生ログイン',
-                                    subtitle: '授業動画、PDF、テストアップロード、ユーザー管理',
+                                    subtitle: '授業動画、PDF、テスト作成、ユーザー管理',
                                     icon: Icons.admin_panel_settings_rounded,
                                     color: _AppPalette.sky,
                                     onTap: () => Navigator.of(context).push(
@@ -264,7 +264,7 @@ class TeacherLoginPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return _RoleAuthPage(
       title: '先生ログイン',
-      subtitle: '授業動画、PDF、テストアップロード、成績確認、ユーザー管理を利用できます。',
+      subtitle: '授業動画、PDF、テスト作成、成績確認、ユーザー管理を利用できます。',
       icon: Icons.admin_panel_settings_rounded,
       color: _AppPalette.sky,
       defaultAccountNo: '',

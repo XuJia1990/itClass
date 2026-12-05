@@ -13,7 +13,7 @@ const _teacherMenu = [
   MenuItem(Icons.mark_chat_unread_rounded, '学生のAI質問対応', Color(0xFFF97316)),
   MenuItem(Icons.verified_rounded, '成績確認', Color(0xFF84CC16)),
   MenuItem(Icons.chat_rounded, '学生チャット', Color(0xFF38BDF8)),
-  MenuItem(Icons.cloud_upload_rounded, '教材・テストアップロード', Color(0xFF8B5CF6)),
+  MenuItem(Icons.cloud_upload_rounded, '教材管理・テスト作成', Color(0xFF8B5CF6)),
   MenuItem(Icons.admin_panel_settings_rounded, 'システム管理', Color(0xFF22C55E)),
   MenuItem(Icons.settings_rounded, '設定', Color(0xFF475569)),
 ];

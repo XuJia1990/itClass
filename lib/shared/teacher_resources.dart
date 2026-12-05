@@ -847,98 +847,41 @@ int? _parseExamDuration(String value) {
   return text.isEmpty ? 0 : int.tryParse(text);
 }
 
-// These editors preserve question options, test cases, and the exam's paper.
-enum _TeacherAssessmentKind {
-  question('question', '問題'),
-  exam('exam', '試験');
+String _teacherExamStatusLabel(int? status) => switch (status) {
+  0 => '草稿',
+  10 => '公開中',
+  _ => '終了',
+};
 
-  const _TeacherAssessmentKind(this.path, this.label);
-  final String path;
-  final String label;
-
-  List<String> get saveFields => [
-    'id',
-    'version',
-    'title',
-    ...switch (this) {
-      question => [
-        'programmingLanguage',
-        'type',
-        'difficulty',
-        'content',
-        'referenceAnswer',
-        'acceptableAnswers',
-        'analysis',
-        'defaultScore',
-        'status',
-        'options',
-        'testCases',
-      ],
-      exam => [
-        'paperId',
-        'description',
-        'durationMinutes',
-        'passScore',
-        'maxAttempts',
-        'shuffleQuestions',
-        'shuffleOptions',
-        'resultPublishType',
-        'showAnswer',
-      ],
-    },
-  ];
-
-  String statusLabel(int? status) => switch (this) {
-    question => status == 0 ? '有効' : '停用中',
-    exam => switch (status) {
-      0 => '草稿',
-      10 => '公開中',
-      _ => '終了',
-    },
-  };
-}
-
-extension _TeacherAssessmentApi on ItClassApi {
-  Future<ApiPage<Map<String, dynamic>>> _assessmentPage(
-    _TeacherAssessmentKind kind,
+extension _TeacherExamManagementApi on ItClassApi {
+  Future<ApiPage<Map<String, dynamic>>> _myTeacherExams(
     int page,
-    bool mine, {
-    List<String>? languages,
-  }) async {
-    if (languages != null && languages.isEmpty) {
-      return const ApiPage(list: [], total: 0);
-    }
+    List<String> languages,
+  ) async {
+    if (languages.isEmpty) return const ApiPage(list: [], total: 0);
     final data = await _get<Map<String, dynamic>>(
-      '/school/exam-teacher/${kind.path}/page',
+      '/school/exam-teacher/exam/page',
       query: {
         'pageNo': '$page',
         'pageSize': '20',
-        if (mine && kind != _TeacherAssessmentKind.question) 'mine': 'true',
-        if (languages != null) 'programmingLanguages': languages.join(','),
+        'mine': 'true',
+        'programmingLanguages': languages.join(','),
       },
     );
     return _page(data, (item) => item);
   }
 
-  Future<Map<String, dynamic>> _assessmentDetail(
-    _TeacherAssessmentKind kind,
-    int id,
-  ) => _get<Map<String, dynamic>>(
-    '/school/exam-teacher/${kind.path}/get',
-    query: {'id': '$id'},
-  );
+  Future<Map<String, dynamic>> _teacherExamDetail(int id) =>
+      _get<Map<String, dynamic>>(
+        '/school/exam-teacher/exam/get',
+        query: {'id': '$id'},
+      );
 
-  Future<void> _saveAssessment(
-    _TeacherAssessmentKind kind,
-    Map<String, dynamic> payload,
-  ) async {
-    await _post<dynamic>(
-      '/school/exam-teacher/${kind.path}/save',
-      body: payload,
-    );
+  Future<void> _saveTeacherExam(Map<String, dynamic> payload) async {
+    await _post<dynamic>('/school/exam-teacher/exam/save', body: payload);
   }
 
-  Future<void> _closeSharedExam(int id) async {
+  Future<void> _closeTeacherExam(int id) async {
     await _put<dynamic>(
       '/school/exam-teacher/exam/close',
       query: {'id': '$id'},
@@ -946,19 +889,17 @@ extension _TeacherAssessmentApi on ItClassApi {
   }
 }
 
-class _TeacherAssessmentManagement extends StatefulWidget {
-  const _TeacherAssessmentManagement({super.key, required this.languages});
+class _TeacherExamManagement extends StatefulWidget {
+  const _TeacherExamManagement({super.key, required this.languages});
   final List<String> languages;
   @override
-  State<_TeacherAssessmentManagement> createState() =>
-      _TeacherAssessmentManagementState();
+  State<_TeacherExamManagement> createState() => _TeacherExamManagementState();
 }
 
-class _TeacherAssessmentManagementState
-    extends State<_TeacherAssessmentManagement>
+class _TeacherExamManagementState extends State<_TeacherExamManagement>
     with
         AutomaticKeepAliveClientMixin,
-        _NavigationRefresh<_TeacherAssessmentManagement> {
+        _NavigationRefresh<_TeacherExamManagement> {
   @override
   Future<void> onNavigationRefresh() async {
     await _load();
@@ -966,13 +907,11 @@ class _TeacherAssessmentManagementState
 
   @override
   bool get wantKeepAlive => true;
-  _TeacherAssessmentKind _kind = _TeacherAssessmentKind.exam;
   List<Map<String, dynamic>> _items = const [];
   int _page = 1;
   int _total = 0;
   int _request = 0;
   bool _loading = false;
-  bool _mine = true;
   String? _error;
 
   @override
@@ -982,7 +921,7 @@ class _TeacherAssessmentManagementState
   }
 
   @override
-  void didUpdateWidget(covariant _TeacherAssessmentManagement oldWidget) {
+  void didUpdateWidget(covariant _TeacherExamManagement oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.languages.join(',') != widget.languages.join(',')) {
       unawaited(_load(page: 1));
@@ -997,11 +936,9 @@ class _TeacherAssessmentManagementState
       _error = null;
     });
     try {
-      final result = await ItClassApi.instance._assessmentPage(
-        _kind,
+      final result = await ItClassApi.instance._myTeacherExams(
         _page,
-        _mine,
-        languages: widget.languages,
+        widget.languages,
       );
       if (!mounted || request != _request) return;
       setState(() {
@@ -1021,7 +958,7 @@ class _TeacherAssessmentManagementState
     final changed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => _TeacherAssessmentEditor(kind: _kind, id: id),
+      builder: (context) => _TeacherExamEditor(id: id),
     );
     if (changed == true && mounted) await _load();
   }
@@ -1035,44 +972,10 @@ class _TeacherAssessmentManagementState
   Widget _buildContent(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('問題・試験', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 24),
-      if (_kind != _TeacherAssessmentKind.question) ...[
-        Align(
-          alignment: Alignment.centerLeft,
-          child: SegmentedButton<bool>(
-            style: SegmentedButton.styleFrom(
-              minimumSize: const Size(0, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            ),
-            segments: const [
-              ButtonSegment(value: true, label: Text('自分が作成')),
-              ButtonSegment(value: false, label: Text('すべて')),
-            ],
-            selected: {_mine},
-            onSelectionChanged: (values) {
-              setState(() => _mine = values.first);
-              unawaited(_load(page: 1));
-            },
-          ),
-        ),
-        const SizedBox(height: 20),
-      ],
-      Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          for (final kind in _TeacherAssessmentKind.values)
-            ChoiceChip(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              label: Text(kind.label),
-              selected: kind == _kind,
-              onSelected: (_) {
-                setState(() => _kind = kind);
-                unawaited(_load(page: 1));
-              },
-            ),
+          Text('試験', style: Theme.of(context).textTheme.titleLarge),
           IconButton(
             tooltip: '一覧を再読み込み',
             onPressed: _loading ? null : () => _load(),
@@ -1080,7 +983,7 @@ class _TeacherAssessmentManagementState
           ),
         ],
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 12),
       if (_loading)
         const LinearProgressIndicator()
       else if (_error != null)
@@ -1107,12 +1010,7 @@ class _TeacherAssessmentManagementState
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _StatusPill(
-                    _kind.statusLabel(_asInt(item['status'])),
-                    warning:
-                        _kind == _TeacherAssessmentKind.question &&
-                        _asInt(item['status']) == 1,
-                  ),
+                  _StatusPill(_teacherExamStatusLabel(_asInt(item['status']))),
                   Text(
                     _asList(item['teachers'])
                         .map(
@@ -1127,8 +1025,7 @@ class _TeacherAssessmentManagementState
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_kind == _TeacherAssessmentKind.exam &&
-                      _asInt(item['status']) == 10) ...[
+                  if (_asInt(item['status']) == 10) ...[
                     IconButton(
                       tooltip: '試しに受験',
                       icon: const Icon(Icons.play_arrow_outlined),
@@ -1142,8 +1039,7 @@ class _TeacherAssessmentManagementState
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (_kind == _TeacherAssessmentKind.question ||
-                      item['editable'] == true)
+                  if (item['editable'] == true)
                     IconButton(
                       tooltip: '最新の内容を取得して編集',
                       icon: const Icon(Icons.edit_outlined),
@@ -1184,43 +1080,27 @@ class _TeacherAssessmentManagementState
   );
 }
 
-class _TeacherAssessmentEditor extends StatefulWidget {
-  const _TeacherAssessmentEditor({required this.kind, required this.id});
-  final _TeacherAssessmentKind kind;
+class _TeacherExamEditor extends StatefulWidget {
+  const _TeacherExamEditor({required this.id});
   final int id;
   @override
-  State<_TeacherAssessmentEditor> createState() =>
-      _TeacherAssessmentEditorState();
+  State<_TeacherExamEditor> createState() => _TeacherExamEditorState();
 }
 
-class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
+class _TeacherExamEditorState extends State<_TeacherExamEditor> {
   final _form = GlobalKey<FormState>();
   final _fields = <String, TextEditingController>{};
   Map<String, dynamic>? _original;
-  List<ResourceTeacher> _teachers = const [];
-  Set<int> _teacherIds = {};
   bool _loading = true;
   bool _saving = false;
   bool _conflict = false;
   String? _error;
-  int _status = 0;
 
-  bool get _question => widget.kind == _TeacherAssessmentKind.question;
-  bool get _exam => widget.kind == _TeacherAssessmentKind.exam;
-  bool get _programmingQuestion => _question && _asInt(_original?['type']) == 6;
-  Map<String, String> get _labels => {
+  static const _labels = {
     'title': 'タイトル',
-    if (_question) ...{
-      'programmingLanguage': _programmingQuestion
-          ? 'プログラミング言語（必須）'
-          : 'プログラミング言語（分類・任意）',
-      'content': '問題文',
-      'analysis': '解説',
-    } else ...{
-      'description': '説明',
-      'durationMinutes': '制限時間（分・任意）',
-      'passScore': '合格点',
-    },
+    'description': '説明',
+    'durationMinutes': '制限時間（分・任意）',
+    'passScore': '合格点',
   };
 
   @override
@@ -1246,15 +1126,11 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
       _error = null;
     });
     try {
-      final data = await ItClassApi.instance._assessmentDetail(
-        widget.kind,
-        widget.id,
-      );
+      final data = await ItClassApi.instance._teacherExamDetail(widget.id);
       if (_asInt(data['id']) != widget.id || _asInt(data['version']) == null) {
         throw const ApiException('編集情報が不完全です。再取得してください。');
       }
-      if (widget.kind != _TeacherAssessmentKind.question &&
-          data['editable'] != true) {
+      if (data['editable'] != true) {
         throw const ApiException('編集できるのは作成した講師のみです。');
       }
       if (!mounted) return;
@@ -1267,13 +1143,6 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
               ? ''
               : '${value ?? (_isNumber(entry.key) ? 0 : '')}';
         }
-        _teacherIds = _asList(
-          data['teacherAccountIds'],
-        ).map(_asInt).whereType<int>().toSet();
-        _teachers = _asList(
-          data['teachers'],
-        ).map((item) => ResourceTeacher.fromJson(_asMap(item))).toList();
-        _status = _asInt(data['status']) ?? 0;
         _conflict = false;
       });
     } catch (error) {
@@ -1315,12 +1184,18 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
         !_form.currentState!.validate()) {
       return;
     }
-    if (!_exam && _teacherIds.isEmpty) {
-      setState(() => _error = '担当講師を1名以上選択してください。');
-      return;
-    }
     final payload = {
-      for (final field in widget.kind.saveFields) field: _original![field],
+      for (final field in const [
+        'id',
+        'version',
+        'paperId',
+        'maxAttempts',
+        'shuffleQuestions',
+        'shuffleOptions',
+        'resultPublishType',
+        'showAnswer',
+      ])
+        field: _original![field],
     };
     for (final entry in _fields.entries) {
       final text = entry.value.text.trim();
@@ -1330,16 +1205,12 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
           ? num.parse(text)
           : text;
     }
-    if (_question) {
-      payload['teacherAccountIds'] = _teacherIds.toList();
-      payload['status'] = _status;
-    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await ItClassApi.instance._saveAssessment(widget.kind, payload);
+      await ItClassApi.instance._saveTeacherExam(payload);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
@@ -1376,7 +1247,7 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
     if (close != true || !mounted) return;
     setState(() => _saving = true);
     try {
-      await ItClassApi.instance._closeSharedExam(widget.id);
+      await ItClassApi.instance._closeTeacherExam(widget.id);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) setState(() => _error = userFacingError(error));
@@ -1389,7 +1260,7 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: AlertDialog(
-      title: Text('${widget.kind.label}を編集'),
+      title: const Text('試験を編集'),
       content: SizedBox(
         width: 680,
         child: SingleChildScrollView(
@@ -1422,12 +1293,9 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: _StatusPill(
-                            widget.kind.statusLabel(
-                              _question
-                                  ? _status
-                                  : _asInt(_original!['status']),
+                            _teacherExamStatusLabel(
+                              _asInt(_original!['status']),
                             ),
-                            warning: _question && _status == 1,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -1439,30 +1307,14 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
                               decoration: InputDecoration(
                                 labelText: entry.value,
                               ),
-                              maxLines:
-                                  [
-                                    'content',
-                                    'analysis',
-                                    'description',
-                                  ].contains(entry.key)
-                                  ? 3
-                                  : 1,
-                              maxLength: entry.key == 'programmingLanguage'
-                                  ? 64
-                                  : null,
+                              maxLines: entry.key == 'description' ? 3 : 1,
                               keyboardType: _isNumber(entry.key)
                                   ? TextInputType.number
                                   : TextInputType.multiline,
                               validator: (value) {
                                 final text = (value ?? '').trim();
-                                if (['title', 'content'].contains(entry.key) &&
-                                    text.isEmpty) {
+                                if (entry.key == 'title' && text.isEmpty) {
                                   return '入力してください。';
-                                }
-                                if (entry.key == 'programmingLanguage' &&
-                                    _programmingQuestion &&
-                                    text.isEmpty) {
-                                  return 'プログラミング問題の言語を入力してください。';
                                 }
                                 if (_isNumber(entry.key)) {
                                   final number = entry.key == 'durationMinutes'
@@ -1478,58 +1330,22 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
                               },
                             ),
                           ),
-                        if (_question) ...[
-                          const Text('選択肢・正解・採点設定は現在の内容を保持します。'),
-                          for (final option in _asList(_original!['options']))
-                            Text(
-                              '${_asMap(option)['optionKey']}: ${_asMap(option)['content']}',
-                            ),
-                        ] else ...[
-                          if (_asInt(_original!['status']) == 20)
-                            const Text('終了済みの試験は保存後も終了状態を保持します。'),
-                          for (final setting in const {
-                            'shuffleQuestions': '出題順をランダムにする',
-                            'shuffleOptions': '選択肢をランダムにする',
-                            'showAnswer': '結果に参考解答を表示',
-                          }.entries)
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(setting.value),
-                              value: _original![setting.key] == true,
-                              onChanged: (value) => setState(
-                                () => _original![setting.key] = value,
-                              ),
-                            ),
-                        ],
+                        if (_asInt(_original!['status']) == 20)
+                          const Text('終了済みの試験は保存後も終了状態を保持します。'),
+                        for (final setting in const {
+                          'shuffleQuestions': '出題順をランダムにする',
+                          'shuffleOptions': '選択肢をランダムにする',
+                          'showAnswer': '結果に参考解答を表示',
+                        }.entries)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(setting.value),
+                            value: _original![setting.key] == true,
+                            onChanged: (value) =>
+                                setState(() => _original![setting.key] = value),
+                          ),
                         const SizedBox(height: 16),
-                        if (_exam)
-                          const Text('この学習言語を担当する有効な先生は、学生の成績を確認・採点できます。')
-                        else
-                          _ResponsibleTeacherPicker(
-                            selectedIds: _teacherIds,
-                            existingTeachers: _teachers,
-                            enabled: !_saving && !_loading && !_conflict,
-                            onChanged: (ids) =>
-                                setState(() => _teacherIds = ids),
-                          ),
-                        if (!_exam)
-                          DropdownButtonFormField<int>(
-                            key: ValueKey('status-${_original!['version']}'),
-                            initialValue: _status,
-                            decoration: const InputDecoration(labelText: '状態'),
-                            items: [
-                              for (final status in [0, 1])
-                                DropdownMenuItem(
-                                  value: status,
-                                  child: Text(widget.kind.statusLabel(status)),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _status = value);
-                              }
-                            },
-                          ),
+                        const Text('この学習言語を担当する有効な先生は、学生の成績を確認・採点できます。'),
                       ],
                     ),
                   ),
@@ -1539,7 +1355,7 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
         ),
       ),
       actions: [
-        if (_exam && _asInt(_original?['status']) == 10)
+        if (_asInt(_original?['status']) == 10)
           TextButton(
             onPressed: _saving || _loading || _conflict ? null : _closeExam,
             child: const Text('試験を終了'),

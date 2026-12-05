@@ -3155,7 +3155,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
           ),
           if (_savingTest) const Text('テストを保存中です…'),
           const SizedBox(height: 24),
-          _TeacherAssessmentManagement(
+          _TeacherExamManagement(
             key: ValueKey(_assessmentRevision),
             languages: _filteredLanguages,
           ),

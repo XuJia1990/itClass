@@ -357,32 +357,41 @@ void main() {
           'Flutter',
         );
         await selectType(tester, 'テストアップロード', width);
-        await tap(tester, find.widgetWithText(ChoiceChip, '試験'));
+        await reveal(tester, find.text('試験'));
+        expect(find.text('試験'), findsOneWidget);
+        expect(find.byType(SegmentedButton<bool>), findsNothing);
         expect(
           last(
             '/exam-teacher/exam/page',
           ).url.queryParameters['programmingLanguages'],
           'Flutter',
         );
+        expect(find.widgetWithText(ChoiceChip, '問題'), findsNothing);
         expect(find.widgetWithText(ChoiceChip, '試験用紙'), findsNothing);
         expect(find.text('タイトルで検索'), findsNothing);
-        expect(
-          requests.where((r) => r.url.path.endsWith('/paper/page')),
-          isEmpty,
-        );
-        await tap(tester, find.widgetWithText(ChoiceChip, '問題'));
-        expect(
-          last(
-            '/exam-teacher/question/page',
-          ).url.queryParameters['programmingLanguages'],
-          'Flutter',
-        );
+        await tap(tester, find.byTooltip('一覧を再読み込み'));
         await selectLanguage(tester, 'すべて');
         expect(
           last(
-            '/exam-teacher/question/page',
+            '/exam-teacher/exam/page',
           ).url.queryParameters['programmingLanguages'],
           'Flutter,PHP',
+        );
+        final examReads = requests.where(
+          (r) => r.url.path.endsWith('/exam-teacher/exam/page'),
+        );
+        expect(examReads.length, greaterThanOrEqualTo(3));
+        expect(
+          examReads.map((r) => r.url.queryParameters['mine']),
+          everyElement('true'),
+        );
+        expect(
+          requests.where(
+            (r) => RegExp(
+              r'/exam-teacher/(paper|question)/page$',
+            ).hasMatch(r.url.path),
+          ),
+          isEmpty,
         );
         final count = requests.length;
         await tester.pump(const Duration(seconds: 30));

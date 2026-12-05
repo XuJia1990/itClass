@@ -69,17 +69,6 @@ void main() {
         data = 'https://example.invalid/uploaded-resource';
       } else if (path.endsWith('/teacher-create')) {
         data = 901;
-      } else if (path.endsWith('/teacher-get')) {
-        data = {
-          'id': int.parse(request.url.queryParameters['id']!),
-          'title': '既存のPHP教材',
-          'programmingLanguage': 'PHP',
-          'teacherAccountIds': [27],
-          'version': 1,
-          'status': 0,
-          'videoUrl': 'https://example.invalid/existing.mp4',
-          'documentUrl': 'https://example.invalid/existing.pdf',
-        };
       } else if (path.endsWith('/teacher-page')) {
         data = {
           'list': [
@@ -321,20 +310,6 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
-
-    testWidgets(
-      '${material.$1} edit keeps stored language instead of upload default',
-      (tester) async {
-        await mount(tester, 1280);
-        await selectType(tester, material.$1, 1280);
-        // All has Flutter as the upload default; the existing detail is PHP.
-        await tap(tester, find.byTooltip('詳細を取得して編集').first);
-        await expectMaterialLanguage(tester, 'PHP');
-        await tap(tester, find.text('閉じる'));
-        expect(requests.where((r) => r.method != 'GET'), isEmpty);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
   }
 
   for (final width in [1280.0, 390.0]) {
@@ -390,6 +365,7 @@ void main() {
           'Flutter',
         );
         expect(find.widgetWithText(ChoiceChip, '試験用紙'), findsNothing);
+        expect(find.text('タイトルで検索'), findsNothing);
         expect(
           requests.where((r) => r.url.path.endsWith('/paper/page')),
           isEmpty,
@@ -441,7 +417,7 @@ void main() {
       await selectType(tester, 'テストアップロード', 1280);
       expectUploadLanguage('Flutter');
       expect(fieldValue(tester, '制限時間（分・任意）'), isEmpty);
-      expect(fieldValue(tester, '受験可能回数（任意）'), isEmpty);
+      expect(find.textContaining('受験可能回数'), findsNothing);
       expect(find.textContaining('制限なし'), findsNothing);
       expect(find.text('担当講師（1名以上・複数選択可）'), findsNothing);
       await reveal(tester, lessonPicker());

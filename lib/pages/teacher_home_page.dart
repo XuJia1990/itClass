@@ -228,7 +228,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
               selected: _uploadType == UploadMaterialType.video,
               title: '動画アップロード',
               subtitle: '共通の授業動画',
-              detail: '登録・編集・担当講師',
+              detail: '登録・公開状態の切り替え',
               onTap: () =>
                   setState(() => _uploadType = UploadMaterialType.video),
             ),

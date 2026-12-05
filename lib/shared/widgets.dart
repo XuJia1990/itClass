@@ -2987,7 +2987,6 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   final _testCategoryController = TextEditingController();
   String get _uploadLanguage => _filteredLanguages.firstOrNull ?? '';
   final _durationController = TextEditingController();
-  final _attemptsController = TextEditingController();
   int? _selectedTestLessonId;
   String _defaultTestTitle = '';
   String _defaultTestCategory = '';
@@ -3047,7 +3046,6 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       _testTitleController,
       _testCategoryController,
       _durationController,
-      _attemptsController,
     ]) {
       controller.dispose();
     }
@@ -3122,14 +3120,6 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
                         labelText: '制限時間（分・任意）',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _attemptsController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: '受験可能回数（任意）',
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -3296,10 +3286,9 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   Future<void> _uploadDraftTest() async {
     if (_savingTest || _generatingQuestions || _draftQuestions.isEmpty) return;
     final title = _testTitleController.text.trim();
-    final duration = _parseExamLimit(_durationController.text);
-    final attempts = _parseExamLimit(_attemptsController.text);
-    if (duration == null || duration < 0 || attempts == null || attempts < 0) {
-      _notice('制限時間と受験回数には0以上の整数を入力してください。');
+    final duration = _parseExamDuration(_durationController.text);
+    if (duration == null || duration < 0) {
+      _notice('制限時間には0以上の整数を入力してください。');
       return;
     }
     if (title.isEmpty ||
@@ -3326,7 +3315,6 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       _testCategoryController.text.trim(),
       language,
       duration,
-      attempts,
       for (final question in _draftQuestions)
         [
           question.topic,
@@ -3378,7 +3366,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
         title: title,
         description: _testCategoryController.text.trim(),
         durationMinutes: duration,
-        maxAttempts: attempts,
+        maxAttempts: 0,
         passScore: _draftQuestions.length * 6,
       );
       if (examId <= 0) throw const ApiException('試験の保存結果を確認できませんでした。');
@@ -3446,9 +3434,9 @@ String _uploadTypeTitle(UploadMaterialType type) {
 String _uploadTypeSubtitle(UploadMaterialType type) {
   switch (type) {
     case UploadMaterialType.video:
-      return '授業動画の登録・共有編集・公開状態を管理します。';
+      return '授業動画の登録と公開状態を管理します。';
     case UploadMaterialType.pdf:
-      return 'PDF、PowerPoint、Word の登録・共有編集・公開状態を管理します。';
+      return 'PDF、PowerPoint、Word の登録と公開状態を管理します。';
     case UploadMaterialType.test:
       return '問題を作成・確認して保存すると、学生はすぐに受験できます。';
   }

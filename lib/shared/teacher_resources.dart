@@ -27,7 +27,6 @@ extension TeacherSharedResourceApi on ItClassApi {
   Future<ApiPage<Map<String, dynamic>>> _teacherMaterials(
     _TeacherMaterialKind kind, {
     int pageNo = 1,
-    String title = '',
     int? status,
     List<String>? languages,
   }) async {
@@ -39,7 +38,6 @@ extension TeacherSharedResourceApi on ItClassApi {
       query: {
         'pageNo': '$pageNo',
         'pageSize': '20',
-        if (title.isNotEmpty) 'title': title,
         if (status != null) 'status': '$status',
         if (languages != null) 'programmingLanguages': languages.join(','),
       },
@@ -47,33 +45,31 @@ extension TeacherSharedResourceApi on ItClassApi {
     return _page(data, (item) => item);
   }
 
-  Future<Map<String, dynamic>> _teacherMaterial(
+  Future<void> _createTeacherMaterial(
+    _TeacherMaterialKind kind,
+    Map<String, dynamic> payload,
+  ) async {
+    final id = await _post<dynamic>(
+      '/school/${kind.path}/teacher-create',
+      body: payload,
+    );
+    if ((_asInt(id) ?? 0) <= 0) {
+      throw const ApiException('教材の保存結果を確認できませんでした。');
+    }
+  }
+
+  Future<void> _updateTeacherMaterialStatus(
     _TeacherMaterialKind kind,
     int id,
-  ) => _get<Map<String, dynamic>>(
-    '/school/${kind.path}/teacher-get',
-    query: {'id': '$id'},
-  );
-
-  Future<void> _saveTeacherMaterial(
-    _TeacherMaterialKind kind,
-    Map<String, dynamic> payload, {
-    required bool creating,
-  }) async {
-    if (creating) {
-      final id = await _post<dynamic>(
-        '/school/${kind.path}/teacher-create',
-        body: payload,
-      );
-      if ((_asInt(id) ?? 0) > 0) return;
-    } else if (await _put<dynamic>(
-          '/school/${kind.path}/teacher-update',
-          body: payload,
-        ) ==
-        true) {
-      return;
+    bool published,
+  ) async {
+    final updated = await _put<dynamic>(
+      '/school/${kind.path}/teacher-update-status',
+      body: {'id': id, 'status': published ? 0 : 1},
+    );
+    if (updated != true) {
+      throw const ApiException('教材の公開状態を確認できませんでした。');
     }
-    throw const ApiException('教材の保存結果を確認できませんでした。');
   }
 }
 
@@ -270,7 +266,7 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
     await _load();
   }
 
-  final _search = TextEditingController();
+  final _statusUpdates = <int>{};
   List<Map<String, dynamic>> _items = const [];
   int _page = 1;
   int _total = 0;
@@ -293,12 +289,6 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
     }
   }
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
   Future<void> _load({int? page}) async {
     final request = ++_request;
     setState(() {
@@ -310,7 +300,6 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
       final result = await ItClassApi.instance._teacherMaterials(
         widget.kind,
         pageNo: _page,
-        title: _search.text.trim(),
         status: _status,
         languages: widget.languages,
       );
@@ -327,14 +316,13 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
     }
   }
 
-  Future<bool> _edit({int? id, PlatformFile? file}) async {
+  Future<bool> _register(PlatformFile file) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => _TeacherMaterialEditor(
+      builder: (context) => _TeacherMaterialRegistrationDialog(
         kind: widget.kind,
-        id: id,
-        newFile: file,
+        file: file,
         defaultLanguage: widget.languages.firstOrNull,
       ),
     );
@@ -343,9 +331,30 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('教材を保存しました。')));
-      await _load(page: id == null ? 1 : _page);
+      await _load(page: 1);
     }
     return true;
+  }
+
+  Future<void> _setPublished(int id, bool published) async {
+    if (_statusUpdates.contains(id)) return;
+    setState(() => _statusUpdates.add(id));
+    try {
+      await ItClassApi.instance._updateTeacherMaterialStatus(
+        widget.kind,
+        id,
+        published,
+      );
+      if (mounted) await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('公開状態を変更できませんでした：${userFacingError(error)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _statusUpdates.remove(id));
+    }
   }
 
   @override
@@ -365,28 +374,14 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
               ? const ['mp4', 'mov']
               : const ['pdf', 'ppt', 'pptx', 'doc', 'docx'],
           fileType: FileType.custom,
-          onUpload: (file) => _edit(file: file),
+          onUpload: _register,
         ),
         const SizedBox(height: 24),
         Text(
           '共有${widget.kind.label}一覧',
           style: Theme.of(context).textTheme.titleLarge,
         ),
-        const Text('他の講師が登録した教材も編集できます。停用中の教材も表示されます。'),
         const SizedBox(height: 12),
-        TextField(
-          controller: _search,
-          onSubmitted: (_) => _load(page: 1),
-          decoration: InputDecoration(
-            labelText: 'タイトルで検索',
-            suffixIcon: IconButton(
-              tooltip: '検索',
-              onPressed: () => _load(page: 1),
-              icon: const Icon(Icons.search),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -450,13 +445,7 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
                     ),
                   ],
                 ),
-                trailing: IconButton(
-                  tooltip: '詳細を取得して編集',
-                  onPressed: _asInt(item['id']) == null
-                      ? null
-                      : () => _edit(id: _asInt(item['id'])),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
+                trailing: _statusButton(item),
               ),
             ),
         const SizedBox(height: 8),
@@ -482,6 +471,18 @@ class _TeacherMaterialManagementState extends State<_TeacherMaterialManagement>
       ],
     );
   }
+
+  Widget? _statusButton(Map<String, dynamic> item) {
+    final id = _asInt(item['id']);
+    final status = _asInt(item['status']);
+    if (id == null || (status != 0 && status != 1)) return null;
+    final published = status == 0;
+    final updating = _statusUpdates.contains(id);
+    return TextButton(
+      onPressed: updating ? null : () => _setPublished(id, !published),
+      child: Text(updating ? '更新中' : (published ? '公開を停止' : '公開する')),
+    );
+  }
 }
 
 class _MaterialStatus extends StatelessWidget {
@@ -494,65 +495,39 @@ class _MaterialStatus extends StatelessWidget {
       _StatusPill(published ? '公開中' : '停用中', warning: !published);
 }
 
-class _TeacherMaterialEditor extends StatefulWidget {
-  const _TeacherMaterialEditor({
+class _TeacherMaterialRegistrationDialog extends StatefulWidget {
+  const _TeacherMaterialRegistrationDialog({
     required this.kind,
-    this.id,
-    this.newFile,
+    required this.file,
     this.defaultLanguage,
   });
   final _TeacherMaterialKind kind;
-  final int? id;
-  final PlatformFile? newFile;
+  final PlatformFile file;
   final String? defaultLanguage;
 
   @override
-  State<_TeacherMaterialEditor> createState() => _TeacherMaterialEditorState();
+  State<_TeacherMaterialRegistrationDialog> createState() =>
+      _TeacherMaterialRegistrationDialogState();
 }
 
-class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
+class _TeacherMaterialRegistrationDialogState
+    extends State<_TeacherMaterialRegistrationDialog> {
   final _form = GlobalKey<FormState>();
   final _scroll = ScrollController();
-  String get _uploadLanguage => widget.id == null
-      ? (widget.defaultLanguage ?? '').trim()
-      : _asString(_original?['programmingLanguage']).trim();
-  final _title = TextEditingController();
+  String get _uploadLanguage => (widget.defaultLanguage ?? '').trim();
+  late final _title = TextEditingController(text: widget.file.name);
   final _description = TextEditingController();
-  final _chapter = TextEditingController();
-  final _sort = TextEditingController();
-  final _duration = TextEditingController();
+  final _chapter = TextEditingController(text: '1');
+  final _sort = TextEditingController(text: '0');
+  final _duration = TextEditingController(text: '0');
   final _cover = TextEditingController();
-  Map<String, dynamic>? _original;
-  Set<int> _teacherIds = {};
-  List<ResourceTeacher> _teachers = const [];
-  int _status = 0;
-  PlatformFile? _replacement;
+  Set<int> _teacherIds = _currentResponsibleTeacherIds();
+  final _teachers = _currentResponsibleTeachers();
+  late PlatformFile _file = widget.file;
   Map<String, dynamic>? _uploadedFile;
   bool _uploadingCover = false;
-  bool _loading = false;
   bool _saving = false;
-  bool _conflict = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.id == null) {
-      _apply({
-        'title': widget.newFile?.name ?? '',
-        'programmingLanguage': widget.defaultLanguage ?? '',
-        'chapterNo': 1,
-        'sort': 0,
-        'durationSeconds': 0,
-        'status': 0,
-        'teacherAccountIds': _currentResponsibleTeacherIds().toList(),
-      });
-      _teachers = _currentResponsibleTeachers();
-      _replacement = widget.newFile;
-    } else {
-      unawaited(_load());
-    }
-  }
 
   @override
   void dispose() {
@@ -570,11 +545,8 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
     super.dispose();
   }
 
-  void _showError(String message, {bool conflict = false}) {
-    setState(() {
-      _error = message;
-      _conflict = conflict;
-    });
+  void _showError(String message) {
+    setState(() => _error = message);
     if (_scroll.hasClients) {
       unawaited(
         _scroll.animateTo(
@@ -584,74 +556,6 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
         ),
       );
     }
-  }
-
-  void _apply(Map<String, dynamic> data) {
-    _original = Map.of(data);
-    _title.text = _asString(data['title']);
-    _description.text = _asString(data['description']);
-    _chapter.text = '${_asInt(data['chapterNo']) ?? 1}';
-    _sort.text = '${_asInt(data['sort']) ?? 0}';
-    _duration.text = '${_asInt(data['durationSeconds']) ?? 0}';
-    // Private covers need the signed URL for previews. _save strips it for storage.
-    _cover.text = _asString(data['coverUrl']);
-    _status = _asInt(data['status']) ?? 0;
-    _teacherIds = _asList(
-      data['teacherAccountIds'],
-    ).map(_asInt).whereType<int>().toSet();
-    _teachers = _asList(
-      data['teachers'],
-    ).map((item) => ResourceTeacher.fromJson(_asMap(item))).toList();
-    _replacement = null;
-    _uploadedFile = null;
-    _conflict = false;
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await ItClassApi.instance._teacherMaterial(
-        widget.kind,
-        widget.id!,
-      );
-      if (_asInt(data['id']) != widget.id ||
-          _asInt(data['version']) == null ||
-          ![0, 1].contains(_asInt(data['status']))) {
-        throw const ApiException('教材の編集情報が不完全です。再取得してください。');
-      }
-      if (!mounted) return;
-      setState(() => _apply(data));
-    } catch (error) {
-      if (mounted) _showError(userFacingError(error));
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _reloadAfterConflict() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('最新の内容を読み込みますか？'),
-        content: const Text(
-          'この画面の未保存の変更は破棄されます。最新の内容を確認し、必要な変更を入力してから保存してください。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('戻る'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('変更を破棄して再読み込み'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) await _load();
   }
 
   Future<void> _pickReplacement() async {
@@ -664,9 +568,9 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
         allowMultiple: false,
         withData: true,
       );
-      if (!mounted || result == null || result.files.isEmpty) return;
+      if (!mounted || _saving || result == null || result.files.isEmpty) return;
       setState(() {
-        _replacement = result.files.single;
+        _file = result.files.single;
         _uploadedFile = null;
         if (widget.kind.isVideo) _duration.text = '0';
       });
@@ -678,7 +582,7 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
   }
 
   Future<void> _chooseCover() async {
-    if (_uploadingCover || _saving || _conflict) return;
+    if (_uploadingCover || _saving) return;
     setState(() => _uploadingCover = true);
     try {
       final result = await FilePicker.pickFiles(
@@ -701,19 +605,13 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
   }
 
   Future<void> _save() async {
-    if (_saving ||
-        _uploadingCover ||
-        _conflict ||
-        _loading ||
-        _original == null) {
-      return;
-    }
+    if (_saving || _uploadingCover) return;
     final invalidFields = _form.currentState!.validateGranularly();
     if (invalidFields.isNotEmpty) {
       unawaited(Scrollable.ensureVisible(invalidFields.first.context));
       return;
     }
-    if (widget.id == null && _uploadLanguage.isEmpty) {
+    if (_uploadLanguage.isEmpty) {
       _showError('担当する学習言語を選択してください。');
       return;
     }
@@ -721,70 +619,44 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
       _showError('担当講師を1〜100名選択してください。');
       return;
     }
-    if (_replacement == null &&
-        _asString(_original![widget.kind.urlField]).isEmpty) {
-      _showError('教材ファイルを選択してください。');
-      return;
-    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final file = _replacement;
-      if (file != null && _uploadedFile == null) {
+      if (_uploadedFile == null) {
+        final file = _file;
         final url = await ItClassApi.instance.uploadFile(
           file,
           directory: widget.kind.path,
         );
-        // Cache a successful upload if the subsequent resource save fails.
+        // Reuse a successful upload if registration needs to be retried.
+        final permanentUrl = _permanentMaterialUrl(url);
         _uploadedFile = {
-          widget.kind.urlField: _permanentMaterialUrl(url),
-          widget.kind.pathField: _permanentMaterialUrl(url),
+          widget.kind.urlField: permanentUrl,
+          widget.kind.pathField: permanentUrl,
           'fileName': file.name,
           'fileSize': file.size,
           'contentType': _contentType(file),
         };
       }
-      final original = _original!;
-      final payload = <String, dynamic>{
-        if (widget.id != null) 'id': widget.id,
-        if (widget.id != null) 'version': original['version'],
-        if (widget.id != null) 'status': _status,
-        'classroomId': _asInt(original['classroomId']),
+      await ItClassApi.instance._createTeacherMaterial(widget.kind, {
+        'classroomId': null,
         'programmingLanguage': _uploadLanguage,
         'teacherAccountIds': _teacherIds.toList(),
         'title': _title.text.trim(),
         'description': _description.text.trim(),
         'chapterNo': int.parse(_chapter.text.trim()),
         'sort': int.parse(_sort.text.trim()),
-        widget.kind.urlField: original[widget.kind.urlField],
-        widget.kind.pathField: original[widget.kind.pathField],
-        'fileName': original['fileName'],
-        'fileSize': original['fileSize'],
-        'contentType': original['contentType'],
         if (widget.kind.isVideo) ...{
           'durationSeconds': int.parse(_duration.text.trim()),
           'coverUrl': _permanentMaterialUrl(_cover.text.trim()),
         },
-        ...?_uploadedFile,
-      };
-      // Never copy playUrl/accessUrl, response-only teachers, or creator IDs.
-      await ItClassApi.instance._saveTeacherMaterial(
-        widget.kind,
-        payload,
-        creating: widget.id == null,
-      );
+        ..._uploadedFile!,
+      });
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (!mounted) return;
-      final conflict = error is ApiException && error.code == 1004002045;
-      _showError(
-        conflict
-            ? '他の講師が内容を更新しました。最新の内容を再読み込みし、確認してから保存してください。'
-            : userFacingError(error),
-        conflict: conflict,
-      );
+      if (mounted) _showError(userFacingError(error));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -792,11 +664,11 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _loading || _saving || _uploadingCover;
+    final busy = _saving || _uploadingCover;
     return PopScope(
       canPop: !_saving && !_uploadingCover,
       child: AlertDialog(
-        title: Text('${widget.kind.label}${widget.id == null ? 'を登録' : 'を編集'}'),
+        title: Text('${widget.kind.label}を登録'),
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
@@ -805,136 +677,96 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_loading) const LinearProgressIndicator(),
                 if (_error != null) ...[
                   _InlineNotice(
                     tone: _NoticeTone.warning,
-                    title: _conflict ? '編集内容が競合しました' : '処理を完了できませんでした',
+                    title: '処理を完了できませんでした',
                     message: _error!,
                   ),
-                  if (_conflict)
-                    TextButton.icon(
-                      onPressed: busy ? null : _reloadAfterConflict,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('最新の内容を再読み込み'),
-                    )
-                  else if (_original == null)
-                    TextButton(
-                      onPressed: busy ? null : _load,
-                      child: const Text('再取得'),
-                    ),
                   const SizedBox(height: 12),
                 ],
-                if (_original != null)
-                  AbsorbPointer(
-                    absorbing: busy || _conflict,
-                    child: Form(
-                      key: _form,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _textField(
-                            _title,
-                            'タイトル',
-                            maxLength: 128,
-                            required: true,
-                            lines: null,
+                AbsorbPointer(
+                  absorbing: busy,
+                  child: Form(
+                    key: _form,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _textField(
+                          _title,
+                          'タイトル',
+                          maxLength: 128,
+                          required: true,
+                          lines: null,
+                        ),
+                        _textField(
+                          _description,
+                          '説明',
+                          maxLength: 1000,
+                          lines: 3,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _UploadLanguageDisplay(
+                            language: _uploadLanguage,
                           ),
-                          _textField(
-                            _description,
-                            '説明',
-                            maxLength: 1000,
-                            lines: 3,
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _UploadLanguageDisplay(
-                              language: _uploadLanguage,
+                        ),
+                        _numberField(_chapter, '章番号', minimum: 1),
+                        _numberField(_sort, '表示順'),
+                        if (widget.kind.isVideo) ...[
+                          _numberField(_duration, '動画の長さ（秒・0は未設定）'),
+                          const Text('表紙画像（任意）'),
+                          if (_cover.text.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Image.network(
+                                _cover.text,
+                                height: 90,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) =>
+                                    const Text('画像を表示できませんでした。選び直してください。'),
+                              ),
                             ),
-                          ),
-                          _numberField(_chapter, '章番号', minimum: 1),
-                          _numberField(_sort, '表示順'),
-                          if (widget.kind.isVideo) ...[
-                            _numberField(_duration, '動画の長さ（秒・0は未設定）'),
-                            const Text('表紙画像（任意）'),
-                            if (_cover.text.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
-                                child: Image.network(
-                                  _cover.text,
-                                  height: 90,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) =>
-                                      const Text('画像を表示できませんでした。選び直してください。'),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: busy ? null : _chooseCover,
+                                icon: const Icon(Icons.image_outlined),
+                                label: Text(
+                                  _uploadingCover ? 'アップロード中' : '表紙画像を選択',
                                 ),
                               ),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: busy ? null : _chooseCover,
-                                  icon: const Icon(Icons.image_outlined),
-                                  label: Text(
-                                    _uploadingCover ? 'アップロード中' : '表紙画像を選択',
-                                  ),
+                              if (_cover.text.isNotEmpty)
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(_cover.clear),
+                                  child: const Text('表紙画像を外す'),
                                 ),
-                                if (_cover.text.isNotEmpty)
-                                  TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () => setState(_cover.clear),
-                                    child: const Text('表紙画像を外す'),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          Text(
-                            'ファイル：${_replacement?.name ?? _original!['fileName'] ?? '未登録'}',
-                          ),
-                          if (_replacement == null) ...[
-                            Text(
-                              '${_original!['fileSize'] ?? 0} bytes · ${_original!['contentType'] ?? ''}',
-                            ),
-                          ],
-                          OutlinedButton.icon(
-                            onPressed: _pickReplacement,
-                            icon: const Icon(Icons.upload_file),
-                            label: const Text('教材ファイルを選び直す'),
-                          ),
-                          if (widget.kind.isVideo &&
-                              widget.id != null &&
-                              _replacement != null)
-                            const Text('動画を差し替えると、新しいファイルの学習進捗は0から始まります。'),
-                          const SizedBox(height: 16),
-                          _ResponsibleTeacherPicker(
-                            selectedIds: _teacherIds,
-                            existingTeachers: _teachers,
-                            enabled: !busy && !_conflict,
-                            onChanged: (ids) =>
-                                setState(() => _teacherIds = ids),
+                            ],
                           ),
                           const SizedBox(height: 12),
-                          if (widget.id != null)
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('学生に公開'),
-                              subtitle: Align(
-                                alignment: Alignment.centerLeft,
-                                child: _MaterialStatus(_status == 0),
-                              ),
-                              value: _status == 0,
-                              onChanged: (value) =>
-                                  setState(() => _status = value ? 0 : 1),
-                            )
-                          else
-                            const Text('保存が完了すると、すべての正常な学生に公開されます。'),
                         ],
-                      ),
+                        Text('ファイル：${_file.name}'),
+                        OutlinedButton.icon(
+                          onPressed: _pickReplacement,
+                          icon: const Icon(Icons.upload_file),
+                          label: const Text('教材ファイルを選び直す'),
+                        ),
+                        const SizedBox(height: 16),
+                        _ResponsibleTeacherPicker(
+                          selectedIds: _teacherIds,
+                          existingTeachers: _teachers,
+                          enabled: !busy,
+                          onChanged: (ids) => setState(() => _teacherIds = ids),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('保存が完了すると、すべての正常な学生に公開されます。'),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
           ),
@@ -947,7 +779,7 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
             child: const Text('閉じる'),
           ),
           FilledButton.icon(
-            onPressed: busy || _conflict || _original == null ? null : _save,
+            onPressed: busy ? null : _save,
             icon: _saving
                 ? const SizedBox(
                     width: 16,
@@ -1006,18 +838,16 @@ class _TeacherMaterialEditorState extends State<_TeacherMaterialEditor> {
 
 String _permanentMaterialUrl(String value) {
   // The backend strips query strings from stored file URLs too. Avoid persisting
-  // signed GET credentials, including the signed cover returned by teacher-get.
+  // temporary access credentials.
   return value.split('?').first.split('#').first;
 }
 
-// These editors deliberately preserve the existing question options/test cases
-// and paper question ordering/scores. They are shared maintenance forms, not a
-// second assessment builder.
-int? _parseExamLimit(String value) {
+int? _parseExamDuration(String value) {
   final text = value.trim();
   return text.isEmpty ? 0 : int.tryParse(text);
 }
 
+// These editors preserve question options, test cases, and the exam's paper.
 enum _TeacherAssessmentKind {
   question('question', '問題'),
   exam('exam', '試験');
@@ -1072,7 +902,6 @@ extension _TeacherAssessmentApi on ItClassApi {
   Future<ApiPage<Map<String, dynamic>>> _assessmentPage(
     _TeacherAssessmentKind kind,
     int page,
-    String title,
     bool mine, {
     List<String>? languages,
   }) async {
@@ -1084,7 +913,6 @@ extension _TeacherAssessmentApi on ItClassApi {
       query: {
         'pageNo': '$page',
         'pageSize': '20',
-        if (title.isNotEmpty) 'title': title,
         if (mine && kind != _TeacherAssessmentKind.question) 'mine': 'true',
         if (languages != null) 'programmingLanguages': languages.join(','),
       },
@@ -1138,7 +966,6 @@ class _TeacherAssessmentManagementState
 
   @override
   bool get wantKeepAlive => true;
-  final _search = TextEditingController();
   _TeacherAssessmentKind _kind = _TeacherAssessmentKind.exam;
   List<Map<String, dynamic>> _items = const [];
   int _page = 1;
@@ -1162,12 +989,6 @@ class _TeacherAssessmentManagementState
     }
   }
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
   Future<void> _load({int? page}) async {
     final request = ++_request;
     setState(() {
@@ -1179,7 +1000,6 @@ class _TeacherAssessmentManagementState
       final result = await ItClassApi.instance._assessmentPage(
         _kind,
         _page,
-        _search.text.trim(),
         _mine,
         languages: widget.languages,
       );
@@ -1241,6 +1061,7 @@ class _TeacherAssessmentManagementState
       Wrap(
         spacing: 12,
         runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final kind in _TeacherAssessmentKind.values)
             ChoiceChip(
@@ -1252,20 +1073,12 @@ class _TeacherAssessmentManagementState
                 unawaited(_load(page: 1));
               },
             ),
-        ],
-      ),
-      const SizedBox(height: 24),
-      TextField(
-        controller: _search,
-        onSubmitted: (_) => _load(page: 1),
-        decoration: InputDecoration(
-          labelText: 'タイトルで検索',
-          suffixIcon: IconButton(
-            tooltip: '検索・再読み込み',
-            onPressed: () => _load(page: 1),
-            icon: const Icon(Icons.search),
+          IconButton(
+            tooltip: '一覧を再読み込み',
+            onPressed: _loading ? null : () => _load(),
+            icon: const Icon(Icons.refresh),
           ),
-        ),
+        ],
       ),
       const SizedBox(height: 24),
       if (_loading)
@@ -1406,7 +1219,6 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
     } else ...{
       'description': '説明',
       'durationMinutes': '制限時間（分・任意）',
-      'maxAttempts': '受験可能回数（任意）',
       'passScore': '合格点',
     },
   };
@@ -1451,7 +1263,7 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
         for (final entry in _fields.entries) {
           final value = data[entry.key];
           entry.value.text =
-              _isOptionalLimit(entry.key) && (_asInt(value) ?? 0) == 0
+              entry.key == 'durationMinutes' && (_asInt(value) ?? 0) == 0
               ? ''
               : '${value ?? (_isNumber(entry.key) ? 0 : '')}';
         }
@@ -1471,11 +1283,8 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
     }
   }
 
-  bool _isOptionalLimit(String field) =>
-      field == 'durationMinutes' || field == 'maxAttempts';
-
   bool _isNumber(String field) =>
-      _isOptionalLimit(field) || field == 'passScore';
+      field == 'durationMinutes' || field == 'passScore';
 
   Future<void> _reload() async {
     final discard = await showDialog<bool>(
@@ -1515,8 +1324,8 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
     };
     for (final entry in _fields.entries) {
       final text = entry.value.text.trim();
-      payload[entry.key] = _isOptionalLimit(entry.key)
-          ? _parseExamLimit(text)
+      payload[entry.key] = entry.key == 'durationMinutes'
+          ? _parseExamDuration(text)
           : _isNumber(entry.key)
           ? num.parse(text)
           : text;
@@ -1656,8 +1465,8 @@ class _TeacherAssessmentEditorState extends State<_TeacherAssessmentEditor> {
                                   return 'プログラミング問題の言語を入力してください。';
                                 }
                                 if (_isNumber(entry.key)) {
-                                  final number = _isOptionalLimit(entry.key)
-                                      ? _parseExamLimit(text)
+                                  final number = entry.key == 'durationMinutes'
+                                      ? _parseExamDuration(text)
                                       : num.tryParse(text);
                                   if (number == null ||
                                       !number.isFinite ||

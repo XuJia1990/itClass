@@ -576,9 +576,13 @@ void main() {
     }
   });
 
-  testWidgets(
-    'teacher shared edit reads fresh details, sends full PUT and requires manual conflict recovery',
-    (tester) async {
+  for (final (tab, resource) in [
+    ('動画アップロード', 'course-video'),
+    ('文書教材アップロード', 'course-document'),
+  ]) {
+    testWidgets('teacher can stop and publish $resource from its list', (
+      tester,
+    ) async {
       ItClassSession.current = AuthSession.fromJson({
         'userId': 1012,
         'accessToken': 'shared-resources-test-token',
@@ -586,141 +590,49 @@ void main() {
         'schoolAccountType': schoolAccountTypeTeacher,
         'realName': 'B先生',
       });
-      final latestDetail = {
-        ..._videoJson,
-        'title': 'A先生の最新動画',
-        'description': '最新の説明とメタデータ',
-        'version': 7,
-        'contentVersion': 2,
-        'status': 1,
-        'teacherAccountId': 11,
-        'ownerTeacherAccountId': 11,
-        'chapterNo': 4,
-        'sort': 9,
-        'videoPath': 'video/python-v2.mp4',
-        'fileName': 'python-v2.mp4',
-        'fileSize': 4096,
-        'contentType': 'video/mp4',
-        'coverUrl':
-            'https://example.invalid/private/cover.png?X-Amz-Signature=temporary',
-      };
-      final reloadedDetail = {
-        ...latestDetail,
-        'title': 'A先生がさらに更新した動画',
-        'description': '競合後の最新説明',
-        'version': 8,
-        'sort': 10,
-      };
-      const fullUpdate = {
-        'id': 101,
-        'version': 7,
-        'status': 1,
-        'classroomId': null,
-        'programmingLanguage': 'Python',
-        'teacherAccountIds': [11, 12],
-        'title': 'B先生の編集',
-        'description': '最新の説明とメタデータ',
-        'chapterNo': 4,
-        'sort': 9,
-        'videoUrl': 'https://example.invalid/private/lesson.mp4',
-        'videoPath': 'video/python-v2.mp4',
-        'fileName': 'python-v2.mp4',
-        'fileSize': 4096,
-        'contentType': 'video/mp4',
-        'durationSeconds': 600,
-        'coverUrl': 'https://example.invalid/private/cover.png',
-      };
-      final pendingDetail = Completer<http.Response>();
-      final operations = <String>[];
+      var status = 0;
       final updates = <Map<String, dynamic>>[];
-      final unexpectedRequests = <String>[];
-      var detailReads = 0;
-      final fixture = _ApiFixture((request) {
+      final firstUpdate = Completer<bool>();
+      final fixture = _ApiFixture((request) async {
         switch (request.url.path) {
           case '/app-api/school/classroom/my-list':
             return _envelope([
               {'id': 5, 'name': 'Python', 'programmingLanguage': 'Python'},
             ]);
-          case '/app-api/school/classroom/available-list':
           case '/app-api/school/account/student/list-simple':
-            expect(request.method, 'GET');
             return _envelope([]);
           case '/app-api/school/ai-teacher/question/page':
           case '/app-api/school/chat/conversation/page':
           case '/app-api/school/exam-teacher/attempt/page':
-            expect(request.method, 'GET');
             return _envelope(_page([]));
-          case '/app-api/school/account/teacher/list-simple':
-            _expectRequest(
-              request,
-              'GET',
-              '/school/account/teacher/list-simple',
-            );
-            return _envelope(_teachersJson);
-          case '/app-api/school/course-video/teacher-page':
-            _expectRequest(
-              request,
-              'GET',
-              '/school/course-video/teacher-page',
-              query: {
-                'pageNo': '1',
-                'pageSize': '20',
-                'programmingLanguages': 'Python',
-              },
-            );
-            return _envelope(
-              _page([
-                updates.length == 2
-                    ? {...reloadedDetail, 'title': 'B先生が再確認して編集'}
-                    : {...latestDetail, 'title': '一覧の古い動画タイトル', 'version': 1},
-              ]),
-            );
-          case '/app-api/school/course-video/teacher-get':
-            _expectRequest(
-              request,
-              'GET',
-              '/school/course-video/teacher-get',
-              query: {'id': '101'},
-            );
-            detailReads++;
-            operations.add('GET detail');
-            return detailReads == 1
-                ? pendingDetail.future
-                : _envelope(reloadedDetail);
-          case '/app-api/school/course-video/teacher-update':
-            _expectRequest(
-              request,
-              'PUT',
-              '/school/course-video/teacher-update',
-            );
-            operations.add('PUT update');
-            updates.add(_body(request));
-            if (updates.length == 1) {
-              expect(updates.single, fullUpdate);
-              return _envelope(
-                null,
-                code: 1004002045,
-                message: '他の講師が内容を更新しました。再読み込みしてから保存してください',
-              );
-            }
-            expect(updates.last, {
-              ...fullUpdate,
-              'version': 8,
-              'title': 'B先生が再確認して編集',
-              'description': '競合後の最新説明',
-              'sort': 10,
-            });
-            return _envelope(true);
-          default:
-            unexpectedRequests.add('${request.method} ${request.url}');
-            return _envelope(
-              null,
-              code: 500,
-              message: 'Unexpected mocked endpoint',
-            );
         }
+        if (request.url.path.endsWith('/teacher-page')) {
+          expect(request.url.queryParameters.containsKey('title'), isFalse);
+          return _envelope(
+            _page([
+              if (request.url.path.endsWith('/$resource/teacher-page'))
+                {
+                  'id': 101,
+                  'title': '共有教材',
+                  'status': status,
+                  'programmingLanguage': 'Python',
+                  'chapterNo': 1,
+                },
+            ]),
+          );
+        }
+        if (request.url.path.endsWith('/$resource/teacher-update-status')) {
+          expect(request.method, 'PUT');
+          final update = _body(request);
+          updates.add(update);
+          if (updates.length == 1 && !await firstUpdate.future) {
+            return _envelope(false);
+          }
+          status = update['status'] as int;
+          return _envelope(true);
+        }
+        fail('Unexpected endpoint: ${request.method} ${request.url.path}');
       });
-      addTearDown(() => expect(unexpectedRequests, isEmpty));
       final originalApi = ItClassApi.instance;
       ItClassApi.instance = fixture.api;
       addTearDown(() => ItClassApi.instance = originalApi);
@@ -732,7 +644,21 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: TeacherHomePage()));
       await tester.pumpAndSettle();
       await _tapAndSettle(tester, find.text('教材・テストアップロード'));
-      expect(find.text('一覧の古い動画タイトル'), findsOneWidget);
+      await _tapAndSettle(tester, find.text(tab));
+      expect(find.text('共有教材'), findsOneWidget);
+      expect(find.byTooltip('詳細を取得して編集'), findsNothing);
+      expect(find.text('タイトルで検索'), findsNothing);
+
+      final stop = find.widgetWithText(TextButton, '公開を停止');
+      await _tapAndSettle(tester, stop);
+      final busy = find.widgetWithText(TextButton, '更新中');
+      expect(tester.widget<TextButton>(busy).onPressed, isNull);
+      firstUpdate.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('公開状態を変更できませんでした'), findsOneWidget);
+      expect(stop, findsOneWidget);
+
+      await _tapAndSettle(tester, stop);
       final stoppedBadge = find.descendant(
         of: find.byType(ListTile),
         matching: find.text('停用中'),
@@ -741,89 +667,17 @@ void main() {
         tester.widget<Text>(stoppedBadge).style!.color,
         const Color(0xFF9A3412),
       );
-      expect(detailReads, 0);
-      final edit = find.byTooltip('詳細を取得して編集');
-      await tester.ensureVisible(edit);
-      await tester.tap(edit);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      final save = find.widgetWithText(FilledButton, '保存');
-      expect(detailReads, 1);
-      expect(
-        tester.widget<FilledButton>(save).onPressed,
-        isNull,
-        reason:
-            'The stale list row must not be editable while teacher-get is pending.',
-      );
-      expect(updates, isEmpty);
-
-      pendingDetail.complete(_envelope(latestDetail));
-      await tester.pumpAndSettle();
-      final coverPreview = tester.widget<Image>(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(Image),
-        ),
-      );
-      expect(
-        (coverPreview.image as NetworkImage).url,
-        latestDetail['coverUrl'],
-        reason:
-            'Private cover previews need the signed URL; only the saved payload strips it.',
-      );
-      final title = find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField && widget.decoration?.labelText == 'タイトル',
-      );
-      expect(tester.widget<TextField>(title).controller!.text, 'A先生の最新動画');
-      expect(tester.widget<TextField>(title).maxLines, isNull);
-      await tester.enterText(title, 'B先生の編集');
-      await tester.ensureVisible(find.text('学生に公開'));
-      await tester.pumpAndSettle();
-      await _tapAndSettle(tester, save);
-
-      expect(find.text('編集内容が競合しました').hitTestable(), findsOneWidget);
-      expect(tester.widget<FilledButton>(save).onPressed, isNull);
-      expect(tester.widget<TextField>(title).controller!.text, 'B先生の編集');
-      await tester.tap(save); // Disabled: even another click cannot overwrite.
-      await tester.pump(const Duration(seconds: 5));
-      expect(operations, ['GET detail', 'PUT update']);
-      expect(updates, hasLength(1));
-
-      await _tapAndSettle(tester, find.text('最新の内容を再読み込み'));
-      expect(
-        detailReads,
-        1,
-        reason: 'Opening confirmation must not reload or save.',
-      );
-      await _tapAndSettle(tester, find.text('戻る'));
-      expect(operations, ['GET detail', 'PUT update']);
-      await _tapAndSettle(tester, find.text('最新の内容を再読み込み'));
-      await _tapAndSettle(tester, find.text('変更を破棄して再読み込み'));
-
-      expect(detailReads, 2);
-      expect(
-        updates,
-        hasLength(1),
-        reason: 'Reloading must never automatically retry the PUT.',
-      );
-      expect(tester.widget<TextField>(title).controller!.text, 'A先生がさらに更新した動画');
-      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
-      await tester.enterText(title, 'B先生が再確認して編集');
-      await _tapAndSettle(tester, save);
+      await _tapAndSettle(tester, find.widgetWithText(TextButton, '公開する'));
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('B先生が再確認して編集'), findsOneWidget);
-      expect(operations, [
-        'GET detail',
-        'PUT update',
-        'GET detail',
-        'PUT update',
+      expect(stop, findsOneWidget);
+      expect(updates, [
+        {'id': 101, 'status': 1},
+        {'id': 101, 'status': 1},
+        {'id': 101, 'status': 0},
       ]);
-      expect(updates, hasLength(2));
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    });
+  }
 
   for (final viewport in [
     (name: 'desktop', size: const Size(1280, 900)),

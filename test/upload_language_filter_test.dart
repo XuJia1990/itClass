@@ -15,11 +15,13 @@ void main() {
   var languages = <String>[];
   var documents = <Map<String, Object>>[];
   Completer<void>? documentsGate;
+  int? examStatus;
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
     languages = ['Flutter', 'PHP'];
     documentsGate = null;
+    examStatus = null;
     documents = [
       {'id': 1, 'title': 'JAVA講義資料', 'programmingLanguage': 'JAVA'},
       {'id': 2, 'title': 'PHP講義資料', 'programmingLanguage': 'PHP'},
@@ -85,6 +87,22 @@ void main() {
               },
           ],
           'total': 41,
+        };
+      } else if (path.endsWith('/exam-teacher/exam/close')) {
+        examStatus = 20;
+        data = true;
+      } else if (path.endsWith('/exam-teacher/exam/page') &&
+          examStatus != null) {
+        data = {
+          'list': [
+            {
+              'id': 31,
+              'title': '公開済みのテスト',
+              'status': examStatus,
+              'editable': true,
+            },
+          ],
+          'total': 1,
         };
       } else if (path.endsWith('/page')) {
         data = {'list': [], 'total': 0};
@@ -400,6 +418,34 @@ void main() {
       },
     );
   }
+
+  testWidgets('a published exam can be ended from its list without editing', (
+    tester,
+  ) async {
+    examStatus = 10;
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await reveal(tester, find.text('公開済みのテスト'));
+    expect(find.byTooltip('最新の内容を取得して編集'), findsNothing);
+    expect(find.byTooltip('試しに受験'), findsOneWidget);
+
+    final close = find.byTooltip('試験を終了');
+    final writes = requests.where((r) => r.method == 'PUT');
+    await tap(tester, close);
+    expect(find.text('「公開済みのテスト」の新しい受験を停止します。'), findsOneWidget);
+    await tap(tester, find.widgetWithText(TextButton, '戻る'));
+    expect(writes, isEmpty);
+
+    await tap(tester, close);
+    await tap(tester, find.widgetWithText(FilledButton, '試験を終了'));
+    final request = writes.single;
+    expect(request.url.path, endsWith('/exam-teacher/exam/close'));
+    expect(request.url.queryParameters['id'], '31');
+    expect(find.text('終了'), findsOneWidget);
+    expect(close, findsNothing);
+    expect(find.byTooltip('試しに受験'), findsNothing);
+  });
+
   testWidgets(
     'teacher with no teaching languages never loads all shared resources',
     (tester) async {

@@ -871,21 +871,14 @@ extension _TeacherExamManagementApi on ItClassApi {
     return _page(data, (item) => item);
   }
 
-  Future<Map<String, dynamic>> _teacherExamDetail(int id) =>
-      _get<Map<String, dynamic>>(
-        '/school/exam-teacher/exam/get',
-        query: {'id': '$id'},
-      );
-
-  Future<void> _saveTeacherExam(Map<String, dynamic> payload) async {
-    await _post<dynamic>('/school/exam-teacher/exam/save', body: payload);
-  }
-
   Future<void> _closeTeacherExam(int id) async {
-    await _put<dynamic>(
+    final closed = await _put<dynamic>(
       '/school/exam-teacher/exam/close',
       query: {'id': '$id'},
     );
+    if (closed != true) {
+      throw const ApiException('試験の終了を確認できませんでした。');
+    }
   }
 }
 
@@ -907,6 +900,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
 
   @override
   bool get wantKeepAlive => true;
+  final _closingExamIds = <int>{};
   List<Map<String, dynamic>> _items = const [];
   int _page = 1;
   int _total = 0;
@@ -954,13 +948,69 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
     }
   }
 
-  Future<void> _edit(int id) async {
-    final changed = await showDialog<bool>(
+  Future<void> _closeExam(int id, String title) async {
+    if (_closingExamIds.contains(id)) return;
+    final confirmed = await showDialog<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (context) => _TeacherExamEditor(id: id),
+      builder: (context) => AlertDialog(
+        title: const Text('試験を終了しますか？'),
+        content: Text('「$title」の新しい受験を停止します。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('戻る'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('試験を終了'),
+          ),
+        ],
+      ),
     );
-    if (changed == true && mounted) await _load();
+    if (confirmed != true || !mounted) return;
+    setState(() => _closingExamIds.add(id));
+    try {
+      await ItClassApi.instance._closeTeacherExam(id);
+      if (mounted) await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('試験を終了できませんでした：${userFacingError(error)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _closingExamIds.remove(id));
+    }
+  }
+
+  Widget? _examActions(Map<String, dynamic> item) {
+    final id = _asInt(item['id']);
+    if (id == null || _asInt(item['status']) != 10) return null;
+    final closing = _closingExamIds.contains(id);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: '試しに受験',
+          icon: const Icon(Icons.play_arrow_outlined),
+          onPressed: closing
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => _TeacherExamTrialPage(examId: id),
+                  ),
+                ),
+        ),
+        if (item['editable'] == true)
+          IconButton(
+            tooltip: closing ? '終了処理中' : '試験を終了',
+            icon: const Icon(Icons.stop_circle_outlined),
+            onPressed: closing
+                ? null
+                : () => _closeExam(id, _asString(item['title'])),
+          ),
+      ],
+    );
   }
 
   @override
@@ -1022,35 +1072,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
                   ),
                 ],
               ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_asInt(item['status']) == 10) ...[
-                    IconButton(
-                      tooltip: '試しに受験',
-                      icon: const Icon(Icons.play_arrow_outlined),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _TeacherExamTrialPage(
-                            examId: _asInt(item['id'])!,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (item['editable'] == true)
-                    IconButton(
-                      tooltip: '最新の内容を取得して編集',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: _asInt(item['id']) == null
-                          ? null
-                          : () => _edit(_asInt(item['id'])!),
-                    )
-                  else
-                    const Icon(Icons.lock_outline),
-                ],
-              ),
+              trailing: _examActions(item),
             ),
           ),
       const SizedBox(height: 8),
@@ -1077,300 +1099,5 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
         ],
       ),
     ],
-  );
-}
-
-class _TeacherExamEditor extends StatefulWidget {
-  const _TeacherExamEditor({required this.id});
-  final int id;
-  @override
-  State<_TeacherExamEditor> createState() => _TeacherExamEditorState();
-}
-
-class _TeacherExamEditorState extends State<_TeacherExamEditor> {
-  final _form = GlobalKey<FormState>();
-  final _fields = <String, TextEditingController>{};
-  Map<String, dynamic>? _original;
-  bool _loading = true;
-  bool _saving = false;
-  bool _conflict = false;
-  String? _error;
-
-  static const _labels = {
-    'title': 'タイトル',
-    'description': '説明',
-    'durationMinutes': '制限時間（分・任意）',
-    'passScore': '合格点',
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    for (final name in _labels.keys) {
-      _fields[name] = TextEditingController();
-    }
-    unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    for (final controller in _fields.values) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await ItClassApi.instance._teacherExamDetail(widget.id);
-      if (_asInt(data['id']) != widget.id || _asInt(data['version']) == null) {
-        throw const ApiException('編集情報が不完全です。再取得してください。');
-      }
-      if (data['editable'] != true) {
-        throw const ApiException('編集できるのは作成した講師のみです。');
-      }
-      if (!mounted) return;
-      setState(() {
-        _original = data;
-        for (final entry in _fields.entries) {
-          final value = data[entry.key];
-          entry.value.text =
-              entry.key == 'durationMinutes' && (_asInt(value) ?? 0) == 0
-              ? ''
-              : '${value ?? (_isNumber(entry.key) ? 0 : '')}';
-        }
-        _conflict = false;
-      });
-    } catch (error) {
-      if (mounted) setState(() => _error = userFacingError(error));
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  bool _isNumber(String field) =>
-      field == 'durationMinutes' || field == 'passScore';
-
-  Future<void> _reload() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('最新の内容を読み込みますか？'),
-        content: const Text('未保存の変更は破棄されます。再読み込み後、必要な変更を入力して保存してください。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('戻る'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('変更を破棄して再読み込み'),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) await _load();
-  }
-
-  Future<void> _save() async {
-    if (_saving ||
-        _loading ||
-        _conflict ||
-        _original == null ||
-        !_form.currentState!.validate()) {
-      return;
-    }
-    final payload = {
-      for (final field in const [
-        'id',
-        'version',
-        'paperId',
-        'maxAttempts',
-        'shuffleQuestions',
-        'shuffleOptions',
-        'resultPublishType',
-        'showAnswer',
-      ])
-        field: _original![field],
-    };
-    for (final entry in _fields.entries) {
-      final text = entry.value.text.trim();
-      payload[entry.key] = entry.key == 'durationMinutes'
-          ? _parseExamDuration(text)
-          : _isNumber(entry.key)
-          ? num.parse(text)
-          : text;
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await ItClassApi.instance._saveTeacherExam(payload);
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _conflict = error is ApiException && error.code == 1004002045;
-          _error = _conflict
-              ? '他の講師が更新しました。最新の内容を再読み込みしてください。'
-              : userFacingError(error);
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _closeExam() async {
-    final close = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('試験を終了しますか？'),
-        content: const Text('新しい受験を停止します。この画面の未保存の変更は保存されません。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('戻る'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('試験を終了'),
-          ),
-        ],
-      ),
-    );
-    if (close != true || !mounted) return;
-    setState(() => _saving = true);
-    try {
-      await ItClassApi.instance._closeTeacherExam(widget.id);
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) setState(() => _error = userFacingError(error));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: AlertDialog(
-      title: const Text('試験を編集'),
-      content: SizedBox(
-        width: 680,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_loading) const LinearProgressIndicator(),
-              if (_error != null) ...[
-                _InlineNotice(
-                  tone: _NoticeTone.warning,
-                  title: _conflict ? '編集内容が競合しました' : '処理できませんでした',
-                  message: _error!,
-                ),
-                if (_conflict || _original == null)
-                  TextButton(
-                    onPressed: _loading || _saving
-                        ? null
-                        : (_conflict ? _reload : _load),
-                    child: const Text('最新の内容を再読み込み'),
-                  ),
-              ],
-              if (_original != null)
-                AbsorbPointer(
-                  absorbing: _loading || _saving || _conflict,
-                  child: Form(
-                    key: _form,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: _StatusPill(
-                            _teacherExamStatusLabel(
-                              _asInt(_original!['status']),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        for (final entry in _labels.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: TextFormField(
-                              controller: _fields[entry.key],
-                              decoration: InputDecoration(
-                                labelText: entry.value,
-                              ),
-                              maxLines: entry.key == 'description' ? 3 : 1,
-                              keyboardType: _isNumber(entry.key)
-                                  ? TextInputType.number
-                                  : TextInputType.multiline,
-                              validator: (value) {
-                                final text = (value ?? '').trim();
-                                if (entry.key == 'title' && text.isEmpty) {
-                                  return '入力してください。';
-                                }
-                                if (_isNumber(entry.key)) {
-                                  final number = entry.key == 'durationMinutes'
-                                      ? _parseExamDuration(text)
-                                      : num.tryParse(text);
-                                  if (number == null ||
-                                      !number.isFinite ||
-                                      number < 0) {
-                                    return '0以上の${entry.key == 'passScore' ? '数値' : '整数'}を入力してください。';
-                                  }
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                        if (_asInt(_original!['status']) == 20)
-                          const Text('終了済みの試験は保存後も終了状態を保持します。'),
-                        for (final setting in const {
-                          'shuffleQuestions': '出題順をランダムにする',
-                          'shuffleOptions': '選択肢をランダムにする',
-                          'showAnswer': '結果に参考解答を表示',
-                        }.entries)
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(setting.value),
-                            value: _original![setting.key] == true,
-                            onChanged: (value) =>
-                                setState(() => _original![setting.key] = value),
-                          ),
-                        const SizedBox(height: 16),
-                        const Text('この学習言語を担当する有効な先生は、学生の成績を確認・採点できます。'),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        if (_asInt(_original?['status']) == 10)
-          TextButton(
-            onPressed: _saving || _loading || _conflict ? null : _closeExam,
-            child: const Text('試験を終了'),
-          ),
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context, false),
-          child: const Text('閉じる'),
-        ),
-        FilledButton(
-          onPressed: _saving || _loading || _conflict || _original == null
-              ? null
-              : _save,
-          child: Text(_saving ? '保存中' : '保存'),
-        ),
-      ],
-    ),
   );
 }

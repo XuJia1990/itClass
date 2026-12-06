@@ -92,6 +92,7 @@ class Lesson {
   const Lesson({
     this.id,
     this.classroomId,
+    this.chapterNo,
     required this.title,
     required this.level,
     required this.summary,
@@ -107,6 +108,7 @@ class Lesson {
 
   final int? id;
   final int? classroomId;
+  final int? chapterNo;
   final String title;
   final String level;
   final String summary;

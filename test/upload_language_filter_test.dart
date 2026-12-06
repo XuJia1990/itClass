@@ -16,12 +16,14 @@ void main() {
   var documents = <Map<String, Object>>[];
   Completer<void>? documentsGate;
   int? examStatus;
+  var examTitle = '公開済みのテスト';
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
     languages = ['Flutter', 'PHP'];
     documentsGate = null;
     examStatus = null;
+    examTitle = '公開済みのテスト';
     documents = [
       {'id': 1, 'title': 'JAVA講義資料', 'programmingLanguage': 'JAVA'},
       {'id': 2, 'title': 'PHP講義資料', 'programmingLanguage': 'PHP'},
@@ -65,6 +67,11 @@ void main() {
             ],
           },
         ];
+      } else if (path.endsWith('/exam-teacher/exam/save') &&
+          examStatus != null) {
+        final exam = jsonDecode(request.body) as Map<String, dynamic>;
+        examTitle = exam['title'] as String;
+        data = 31;
       } else if (path.endsWith('/save')) {
         data = 999;
       } else if (path.endsWith('/infra/file/upload')) {
@@ -91,13 +98,26 @@ void main() {
       } else if (path.endsWith('/exam-teacher/exam/close')) {
         examStatus = 20;
         data = true;
+      } else if (path.endsWith('/exam-teacher/exam/get') &&
+          examStatus != null) {
+        data = {
+          'id': 31,
+          'title': examTitle,
+          'status': examStatus,
+          'editable': true,
+          'version': 2,
+          'paperId': 23,
+          'durationMinutes': 15,
+          'passScore': 5,
+          'maxAttempts': 3,
+        };
       } else if (path.endsWith('/exam-teacher/exam/page') &&
           examStatus != null) {
         data = {
           'list': [
             {
               'id': 31,
-              'title': '公開済みのテスト',
+              'title': examTitle,
               'status': examStatus,
               'editable': true,
             },
@@ -419,20 +439,34 @@ void main() {
     );
   }
 
-  testWidgets('a published exam can be ended from its list without editing', (
+  testWidgets('a published exam can be edited and ended from the editor', (
     tester,
   ) async {
     examStatus = 10;
     await mount(tester, 1280);
     await selectType(tester, 'テスト作成', 1280);
     await reveal(tester, find.text('公開済みのテスト'));
-    expect(find.byTooltip('最新の内容を取得して編集'), findsNothing);
     expect(find.byTooltip('試しに受験'), findsOneWidget);
 
-    final close = find.byTooltip('試験を終了');
+    final edit = find.byTooltip('最新の内容を取得して編集');
+    await tap(tester, edit);
+    expect(find.text('試験を編集'), findsOneWidget);
+    expect(fieldValue(tester, 'タイトル'), '公開済みのテスト');
+    await tester.enterText(field('タイトル'), '更新したテスト');
+    await tap(tester, find.widgetWithText(FilledButton, '保存'));
+    final payload =
+        jsonDecode(last('/exam-teacher/exam/save').body)
+            as Map<String, dynamic>;
+    expect(payload['title'], '更新したテスト');
+    expect(payload['paperId'], 23);
+    expect(payload['maxAttempts'], 3);
+    expect(find.text('更新したテスト'), findsOneWidget);
+
+    await tap(tester, edit);
+    final close = find.widgetWithText(TextButton, '試験を終了');
     final writes = requests.where((r) => r.method == 'PUT');
     await tap(tester, close);
-    expect(find.text('「公開済みのテスト」の新しい受験を停止します。'), findsOneWidget);
+    expect(find.text('試験を終了しますか？'), findsOneWidget);
     await tap(tester, find.widgetWithText(TextButton, '戻る'));
     expect(writes, isEmpty);
 
@@ -444,6 +478,7 @@ void main() {
     expect(find.text('終了'), findsOneWidget);
     expect(close, findsNothing);
     expect(find.byTooltip('試しに受験'), findsNothing);
+    expect(edit, findsOneWidget);
   });
 
   testWidgets(
@@ -487,6 +522,7 @@ void main() {
       final generate = jsonDecode(last('/question/generate').body) as Map;
       expect(generate['programmingLanguage'], 'Flutter');
       expect(generate['topic'], 'Flutter講義資料2');
+      expect(generate['requirements'], 'itClass 先生画面から生成');
       await tap(tester, find.text('確認済みテストを保存'));
       final question = jsonDecode(last('/question/save').body) as Map;
       final paper = jsonDecode(last('/paper/save').body) as Map;
@@ -503,6 +539,51 @@ void main() {
         expect(payload.containsKey('teacherAccountIds'), isFalse);
       }
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'all course materials send every chapter of the selected language to AI',
+    (tester) async {
+      documents = [
+        for (var chapter = 1; chapter <= 17; chapter++)
+          {
+            'id': 100 + chapter,
+            'title': 'Flutter講義資料$chapter',
+            'description': 'Flutter第$chapter回の内容',
+            'chapterNo': chapter,
+            'programmingLanguage': 'Flutter',
+          },
+        {
+          'id': 90,
+          'title': 'PHP講義資料',
+          'chapterNo': 1,
+          'programmingLanguage': 'PHP',
+        },
+      ];
+      await mount(tester, 1280);
+      await selectType(tester, 'テスト作成', 1280);
+      await tap(tester, lessonPicker());
+      await tap(tester, find.text('全教材（第1〜17回）'));
+      expect(fieldValue(tester, 'テスト名'), 'Flutter 総合テスト（第1〜17回）');
+
+      await tap(tester, find.text('AIで選択問題を生成'));
+      final payload = jsonDecode(last('/question/generate').body) as Map;
+      expect(payload['programmingLanguage'], 'Flutter');
+      expect(payload['topic'], 'Flutter 全教材（第1〜17回）');
+      expect(payload['count'], 3);
+      final requirements = payload['requirements'] as String;
+      final references =
+          jsonDecode(requirements.split('\n参考教材一覧：').last) as List;
+      expect(references, [
+        for (var chapter = 1; chapter <= 17; chapter++)
+          {
+            'chapterNo': chapter,
+            'title': 'Flutter講義資料$chapter',
+            'description': 'Flutter第$chapter回の内容',
+          },
+      ]);
+      expect(find.text('確認済みテストを保存'), findsOneWidget);
     },
   );
 

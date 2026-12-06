@@ -1293,6 +1293,7 @@ class ItClassApi {
     required String programmingLanguage,
     required String topic,
     required int count,
+    String? requirements,
   }) async {
     final data = await _post<List<dynamic>>(
       '/school/ai-teacher/exam/question/generate',
@@ -1302,7 +1303,7 @@ class ItClassApi {
         'questionTypes': [questionTypeSingleChoice],
         'count': count.clamp(1, 5),
         'difficulty': 1,
-        'requirements': 'itClass 先生画面から生成',
+        'requirements': requirements ?? 'itClass 先生画面から生成',
       },
     );
     return data
@@ -1742,6 +1743,7 @@ Lesson _lessonFromDocumentJson(Map<String, dynamic> json) {
   return Lesson(
     id: _asInt(json['id']),
     classroomId: _asInt(json['classroomId']),
+    chapterNo: _asInt(json['chapterNo']),
     title: title,
     level: _asString(
       json['programmingLanguage'] ??

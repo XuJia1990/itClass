@@ -2969,6 +2969,19 @@ class _LearningUploadWorkspace extends StatefulWidget {
       _LearningUploadWorkspaceState();
 }
 
+const _allTestLessons = -1;
+
+String _testLessonRange(List<Lesson> lessons) {
+  final chapters =
+      lessons.map((lesson) => lesson.chapterNo ?? 0).toSet().toList()..sort();
+  if (chapters.length > 1 &&
+      chapters.first > 0 &&
+      chapters.last - chapters.first + 1 == chapters.length) {
+    return '第${chapters.first}〜${chapters.last}回';
+  }
+  return '${lessons.length}件';
+}
+
 class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
     with _NavigationRefresh<_LearningUploadWorkspace> {
   @override
@@ -2999,8 +3012,11 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
             _uploadLanguage.toUpperCase() == lesson.level.trim().toUpperCase(),
       )
       .toList();
-  int get _selectedTestLesson {
-    final index = _availableLessons.indexWhere(
+  int _selectedTestLessonIndex(List<Lesson> lessons) {
+    if (_selectedTestLessonId == _allTestLessons && lessons.length > 1) {
+      return _allTestLessons;
+    }
+    final index = lessons.indexWhere(
       (lesson) => lesson.id == _selectedTestLessonId,
     );
     return index < 0 ? 0 : index;
@@ -3054,6 +3070,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
 
   @override
   Widget build(BuildContext context) {
+    final lessons = _availableLessons;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -3134,14 +3151,15 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
             child: _TeacherTestUploadPanel(
               titleController: _testTitleController,
               categoryController: _testCategoryController,
-              lessons: _availableLessons,
-              selectedLessonIndex: _selectedTestLesson,
+              lessons: lessons,
+              selectedLessonIndex: _selectedTestLessonIndex(lessons),
               questionCount: _questionCount,
               questions: _draftQuestions,
               generating: _generatingQuestions,
               onLessonChanged: (index) => setState(() {
-                final lesson = _availableLessons[index];
-                _selectedTestLessonId = lesson.id;
+                _selectedTestLessonId = index == _allTestLessons
+                    ? _allTestLessons
+                    : lessons[index].id;
                 _syncTestDefaults(force: true);
               }),
               onQuestionCountChanged: (count) =>
@@ -3202,12 +3220,14 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
 
   void _syncTestDefaults({bool force = false}) {
     final lessons = _availableLessons;
-    final lesson =
-        lessons.where((item) => item.id == _selectedTestLessonId).firstOrNull ??
-        lessons.firstOrNull;
-    _selectedTestLessonId = lesson?.id;
+    final index = _selectedTestLessonIndex(lessons);
+    final allSelected = index == _allTestLessons;
+    final lesson = allSelected ? null : lessons.elementAtOrNull(index);
+    _selectedTestLessonId = allSelected ? _allTestLessons : lesson?.id;
     final language = _uploadLanguage;
-    final title = lesson == null
+    final title = allSelected
+        ? '$language 総合テスト（${_testLessonRange(lessons)}）'
+        : lesson == null
         ? (language.isEmpty ? '' : '$language テスト')
         : '${lesson.title} テスト';
     if (force ||
@@ -3245,20 +3265,22 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   }
 
   Future<void> _generateDraftQuestions() async {
-    if (_availableLessons.isEmpty || _generatingQuestions || _savingTest) {
+    final lessons = _availableLessons;
+    if (lessons.isEmpty || _generatingQuestions || _savingTest) {
       return;
     }
     setState(() => _generatingQuestions = true);
     try {
-      final lesson =
-          _availableLessons[_selectedTestLesson.clamp(
-            0,
-            _availableLessons.length - 1,
-          )];
+      final index = _selectedTestLessonIndex(lessons);
+      final allSelected = index == _allTestLessons;
+      final language = _uploadLanguage;
       final questions = await ItClassApi.instance.generateExamQuestions(
-        programmingLanguage: _uploadLanguage,
-        topic: lesson.title,
+        programmingLanguage: language,
+        topic: allSelected
+            ? '$language 全教材（${_testLessonRange(lessons)}）'
+            : lessons[index].title,
         count: _questionCount,
+        requirements: allSelected ? _allTestRequirements(lessons) : null,
       );
       if (mounted) setState(() => _draftQuestions = questions);
     } catch (error) {
@@ -3266,6 +3288,20 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
     } finally {
       if (mounted) setState(() => _generatingQuestions = false);
     }
+  }
+
+  String _allTestRequirements(List<Lesson> lessons) {
+    final materials = [
+      for (final lesson in lessons)
+        {
+          'chapterNo': ?lesson.chapterNo,
+          'title': lesson.title,
+          'description': lesson.summary,
+        },
+    ];
+    return '指定の問題数で、教材一覧の範囲から出題してください。'
+        '同じ回やテーマに偏らず、できるだけ異なる回を選んでください。'
+        '\n参考教材一覧：${jsonEncode(materials)}';
   }
 
   void _addDraftQuestion() {
@@ -3660,6 +3696,7 @@ class _TeacherTestUploadPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final allLessonsLabel = '全教材（${_testLessonRange(lessons)}）';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -3687,15 +3724,20 @@ class _TeacherTestUploadPanel extends StatelessWidget {
                           isExpanded: true,
                           initialValue: lessons.isEmpty
                               ? null
-                              : selectedLessonIndex.clamp(
-                                  0,
-                                  lessons.length - 1,
-                                ),
+                              : selectedLessonIndex,
                           decoration: const InputDecoration(
                             labelText: 'AI生成の参考教材（任意）',
                             prefixIcon: Icon(Icons.menu_book_rounded),
                           ),
                           items: [
+                            if (lessons.length > 1)
+                              DropdownMenuItem<int>(
+                                value: _allTestLessons,
+                                child: Text(
+                                  allLessonsLabel,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             for (var i = 0; i < lessons.length; i++)
                               DropdownMenuItem<int>(
                                 value: i,
@@ -3755,7 +3797,7 @@ class _TeacherTestUploadPanel extends StatelessWidget {
                 tone: _NoticeTone.success,
                 title: 'テスト内容',
                 message:
-                    '${lessons[selectedLessonIndex.clamp(0, lessons.length - 1)].title} について、選択問題を $questionCount 問生成します。先生は生成後に確認、編集、削除、追加できます。',
+                    '${selectedLessonIndex == _allTestLessons ? allLessonsLabel : lessons[selectedLessonIndex].title} について、選択問題を $questionCount 問生成します。先生は生成後に確認、編集、削除、追加できます。',
               ),
             const SizedBox(height: 14),
             Wrap(

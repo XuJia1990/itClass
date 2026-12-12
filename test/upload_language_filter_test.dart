@@ -18,6 +18,7 @@ void main() {
   int? examStatus;
   var examTitle = '公開済みのテスト';
   var titleExists = false;
+  var legacyExamApi = false;
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
@@ -26,6 +27,7 @@ void main() {
     examStatus = null;
     examTitle = '公開済みのテスト';
     titleExists = false;
+    legacyExamApi = false;
     documents = [
       {'id': 1, 'title': 'JAVA講義資料', 'programmingLanguage': 'JAVA'},
       {'id': 2, 'title': 'PHP講義資料', 'programmingLanguage': 'PHP'},
@@ -43,6 +45,15 @@ void main() {
     client = MockClient((request) async {
       requests.add(request);
       final path = request.url.path;
+      if (legacyExamApi &&
+          (path.endsWith('/exam-teacher/exam/title-exists') ||
+              path.endsWith('/exam-teacher/exam/add-question'))) {
+        return http.Response(
+          jsonEncode({'code': 404, 'msg': 'Endpoint not found'}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       Object data;
       if (path.endsWith('/classroom/my-list')) {
         data = [
@@ -550,6 +561,33 @@ void main() {
     expect(find.text('同じテスト名がすでに使われています。'), findsOneWidget);
     expect(save, findsOneWidget);
     expect(requests.where((r) => r.url.path.endsWith('/save')), isEmpty);
+  });
+
+  testWidgets('older servers still check own test names and save new names', (
+    tester,
+  ) async {
+    legacyExamApi = true;
+    examStatus = 10;
+    examTitle = 'FLUTTER講義資料1 テスト';
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await tap(tester, find.text('AIで選択問題を生成'));
+    final save = find.text('確認済みテストを保存');
+    await tap(tester, save);
+
+    final fallback = last('/exam-teacher/exam/page').url.queryParameters;
+    expect(fallback['mine'], 'true');
+    expect(fallback.containsKey('programmingLanguages'), isFalse);
+    expect(find.text('同じテスト名がすでに使われています。'), findsOneWidget);
+    expect(requests.where((r) => r.url.path.endsWith('/save')), isEmpty);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await reveal(tester, field('テスト名'));
+    await tester.enterText(field('テスト名'), '別のテスト名');
+    await tap(tester, save);
+    final payload = jsonDecode(last('/exam-teacher/exam/save').body) as Map;
+    expect(payload['title'], '別のテスト名');
   });
 
   testWidgets(

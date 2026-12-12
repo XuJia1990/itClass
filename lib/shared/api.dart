@@ -1356,10 +1356,30 @@ class ItClassApi {
     return _studentProfileFromAccountJson(_asMap(data));
   }
 
-  Future<bool> examTitleExists(String title) => _get<bool>(
-    '/school/exam-teacher/exam/title-exists',
-    query: {'title': title},
-  );
+  Future<bool> examTitleExists(String title) async {
+    try {
+      return await _get<bool>(
+        '/school/exam-teacher/exam/title-exists',
+        query: {'title': title},
+      );
+    } on ApiException catch (error) {
+      if (error.code != 404) rethrow;
+    }
+
+    // Older servers can check the signed-in teacher's existing exams.
+    final normalized = title.trim().toLowerCase();
+    var checked = 0;
+    for (var page = 1; ; page++) {
+      final exams = await _myTeacherExams(page, null);
+      if (exams.list.any(
+        (exam) => _asString(exam['title']).trim().toLowerCase() == normalized,
+      )) {
+        return true;
+      }
+      checked += exams.list.length;
+      if (exams.list.isEmpty || checked >= exams.total) return false;
+    }
+  }
 
   Future<int> createQuestion(
     ExamQuestion question, {

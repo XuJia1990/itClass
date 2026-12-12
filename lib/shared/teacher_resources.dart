@@ -856,16 +856,16 @@ String _teacherExamStatusLabel(int? status) => switch (status) {
 extension _TeacherExamManagementApi on ItClassApi {
   Future<ApiPage<Map<String, dynamic>>> _myTeacherExams(
     int page,
-    List<String> languages,
+    List<String>? languages,
   ) async {
-    if (languages.isEmpty) return const ApiPage(list: [], total: 0);
+    if (languages?.isEmpty ?? false) return const ApiPage(list: [], total: 0);
     final data = await _get<Map<String, dynamic>>(
       '/school/exam-teacher/exam/page',
       query: {
         'pageNo': '$page',
         'pageSize': '20',
         'mine': 'true',
-        'programmingLanguages': languages.join(','),
+        if (languages != null) 'programmingLanguages': languages.join(','),
       },
     );
     return _page(data, (item) => item);
@@ -1145,7 +1145,13 @@ class _TeacherExamQuestionDialogState
       if (id <= 0) throw const ApiException('問題の追加を確認できませんでした。');
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = userFacingError(error));
+      if (mounted) {
+        setState(() {
+          _error = error is ApiException && error.code == 404
+              ? '既存の試験に問題を追加するには、サーバーの更新が必要です。'
+              : userFacingError(error);
+        });
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

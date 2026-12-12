@@ -127,6 +127,7 @@ void main() {
           'durationMinutes': 15,
           'passScore': 5,
           'maxAttempts': 3,
+          'shuffleOptions': true,
         };
       } else if (path.endsWith('/exam-teacher/exam/page') &&
           examStatus != null) {
@@ -468,6 +469,7 @@ void main() {
     final edit = find.byTooltip('最新の内容を取得して編集');
     await tap(tester, edit);
     expect(find.text('試験を編集'), findsOneWidget);
+    expect(find.text('選択肢をランダムにする'), findsNothing);
     expect(fieldValue(tester, 'タイトル'), '公開済みのテスト');
     await tester.enterText(field('タイトル'), '更新したテスト');
     await tap(tester, find.widgetWithText(FilledButton, '保存'));
@@ -477,6 +479,7 @@ void main() {
     expect(payload['title'], '更新したテスト');
     expect(payload['paperId'], 23);
     expect(payload['maxAttempts'], 3);
+    expect(payload['shuffleOptions'], isFalse);
     expect(find.text('更新したテスト'), findsOneWidget);
 
     await tap(tester, edit);

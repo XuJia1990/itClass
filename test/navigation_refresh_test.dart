@@ -171,7 +171,7 @@ void main() {
                   'classroom/my-list',
                   'course-video/teacher-page',
                 ],
-                'システム管理': ['account/student/list-simple'],
+                '学生管理': ['account/student/list-simple'],
                 '設定': ['account/profile'],
               }
             : {

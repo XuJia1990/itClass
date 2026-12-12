@@ -1952,7 +1952,7 @@ StudentProfile _chatContactFromConversationJson(Map<String, dynamic> json) {
     resourceName: _asString(json['resourceName']),
     unreadCount: _asInt(json['unreadCount']) ?? 0,
     lastMessageTime: _asDateTime(json['lastMessageTime']),
-    email: _asString(json['peerAccountNo']),
+    email: _asString(json['peerEmail']).trim(),
     phone: '',
   );
 }

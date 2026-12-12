@@ -82,8 +82,11 @@ void main() {
       switch (request.url.path) {
         case '/app-api/school/classroom/my-list':
         case '/app-api/school/classroom/available-list':
-        case '/app-api/school/account/student/list-simple':
           return envelope([]);
+        case '/app-api/school/account/student/list-simple':
+          return envelope([
+            {'id': 6, 'realName': '生徒2', 'email': 'second@example.test'},
+          ]);
         case '/app-api/school/exam-teacher/attempt/page':
           return envelope({'list': [], 'total': 0});
         case '/app-api/school/ai-teacher/question/page':
@@ -126,6 +129,7 @@ void main() {
                   'id': id,
                   'peerAccountId': id + 4,
                   'peerRealName': '生徒$id',
+                  if (id == 1) 'peerEmail': 'first@example.test',
                   'resourceName': 'Java',
                   'lastMessageId': 102,
                   'lastMessageContent': '最新の相談$id',
@@ -207,7 +211,7 @@ void main() {
     }
     expect(find.text('最初の回答'), findsOneWidget);
     expect(find.text('追加の説明'), findsOneWidget);
-    await tester.tap(find.text('システム管理'));
+    await tester.tap(find.text('学生管理').first);
     await tester.pumpAndSettle();
     expect(find.text('既存学生を追加'), findsNothing);
     expect(find.text('新規学生作成'), findsOneWidget);
@@ -283,7 +287,7 @@ void main() {
       try {
         await mount(tester);
         await tester.enterText(find.byType(TextField), '書きかけの回答');
-        await tester.tap(find.text('システム管理'));
+        await tester.tap(find.text('学生管理').first);
         await tester.pumpAndSettle();
         extraQuestion = true;
         replies.add({'id': 1, 'answer': '別の先生の回答'});
@@ -361,6 +365,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('学生'), findsOneWidget);
       expect(find.text('学生（直接チャット）'), findsNothing);
+      expect(find.textContaining('メール：first@example.test'), findsOneWidget);
+      expect(find.textContaining('second@example.test'), findsOneWidget);
       expect(find.text('履歴メッセージ101'), findsOneWidget);
       expect(find.text('履歴メッセージ102'), findsOneWidget);
       expect(find.text('佐藤さん'), findsOneWidget);
@@ -388,7 +394,7 @@ void main() {
       final reads = requests.length;
       await tester.pump(const Duration(minutes: 2));
       expect(requests.length, reads); // no background polling
-      await tester.tap(find.text('システム管理'));
+      await tester.tap(find.text('学生管理').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('学生チャット'));
       await tester.pumpAndSettle();
@@ -422,6 +428,8 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('生徒2'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('メール：second@example.test'), findsOneWidget);
+      expect(find.textContaining('メール：first@example.test'), findsNothing);
       expect(find.text('履歴メッセージ201'), findsOneWidget);
       pendingHistory!.complete(
         envelope({

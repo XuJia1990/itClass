@@ -104,6 +104,16 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     );
   }
 
+  String _chatStudentEmail(StudentProfile contact) {
+    if (contact.email.isNotEmpty) return contact.email;
+    if (contact.accountId == null) return '';
+    final student = _allStudentsFromApi
+        .where((item) => item.accountId == contact.accountId)
+        .firstOrNull;
+    final email = student?.email.trim() ?? '';
+    return email.contains('@') ? email : '';
+  }
+
   Widget? _teacherMiddlePanel() {
     switch (_section) {
       case TeacherSection.pendingAi:
@@ -165,7 +175,10 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
               _CompactListCard(
                 selected: _selectedStudent == i,
                 title: _teacherStudents[i].name,
-                subtitle: _teacherStudents[i].status,
+                subtitle: [
+                  _teacherStudents[i].status,
+                  _chatStudentEmail(_teacherStudents[i]),
+                ].where((value) => value.isNotEmpty).join('\n'),
                 detail: _teacherStudents[i].lastQuestion,
                 showNotificationDot: _teacherStudents[i].unreadCount > 0,
                 onTap: () => _selectChatStudent(i),
@@ -271,7 +284,14 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
             ),
           );
         }
+        final student =
+            _teacherStudents[_selectedStudent.clamp(
+              0,
+              _teacherStudents.length - 1,
+            )];
         return _TeacherChatWorkspace(
+          student: student,
+          email: _chatStudentEmail(student),
           onRead: (conversationId) {
             if (!mounted) return;
             setState(
@@ -284,11 +304,6 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
                   .toList(),
             );
           },
-          student:
-              _teacherStudents[_selectedStudent.clamp(
-                0,
-                _teacherStudents.length - 1,
-              )],
         );
       case TeacherSection.relearning:
         return _LearningUploadWorkspace(

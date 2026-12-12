@@ -2660,9 +2660,14 @@ class _TeacherRequestWorkspace extends StatelessWidget {
 }
 
 class _TeacherChatWorkspace extends StatefulWidget {
-  const _TeacherChatWorkspace({required this.student, required this.onRead});
+  const _TeacherChatWorkspace({
+    required this.student,
+    required this.email,
+    required this.onRead,
+  });
 
   final StudentProfile student;
+  final String email;
   final ValueChanged<int> onRead;
 
   @override
@@ -2715,7 +2720,7 @@ class _TeacherChatWorkspaceState extends State<_TeacherChatWorkspace>
 
   @override
   Widget build(BuildContext context) {
-    return _ChatHistoryView(
+    final history = _ChatHistoryView(
       historyKey: (widget.student.conversationId, _loadGeneration),
       latestRevision: (
         _loading,
@@ -2723,12 +2728,6 @@ class _TeacherChatWorkspaceState extends State<_TeacherChatWorkspace>
         _messages.lastOrNull?.text,
       ),
       children: [
-        _SectionHeader(
-          icon: Icons.chat_bubble_rounded,
-          title: '${widget.student.name} とチャット',
-          subtitle: '学生との直接メッセージ · ${widget.student.status}',
-        ),
-        const SizedBox(height: 16),
         Row(
           children: [
             const Text('会話履歴', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -2786,6 +2785,23 @@ class _TeacherChatWorkspaceState extends State<_TeacherChatWorkspace>
             label: Text(_sending ? '送信中…' : '返信を送信'),
           ),
         ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          child: _SectionHeader(
+            icon: Icons.chat_bubble_rounded,
+            title: '${widget.student.name} とチャット',
+            subtitle: [
+              '学生との直接メッセージ · ${widget.student.status}',
+              if (widget.email.isNotEmpty) 'メール：${widget.email}',
+            ].join('\n'),
+          ),
+        ),
+        Expanded(child: history),
       ],
     );
   }
@@ -4018,12 +4034,16 @@ class _UserRoleManagementWorkspace extends StatefulWidget {
 
 class _UserRoleManagementWorkspaceState
     extends State<_UserRoleManagementWorkspace> {
+  static const _duplicateEmailMessage = 'このメールアドレスはすでに登録されています。';
+  static const _emailInUseCode = 1004001004;
+
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _phoneController = TextEditingController();
   late List<StudentProfile> _managedStudents;
   bool _creatingStudent = false;
+  String? _emailError;
 
   @override
   void initState() {
@@ -4055,7 +4075,7 @@ class _UserRoleManagementWorkspaceState
       children: [
         const _SectionHeader(
           icon: Icons.admin_panel_settings_rounded,
-          title: 'システム管理',
+          title: '学生管理',
           subtitle: '学生アカウントを作成し、一覧を確認できます。',
         ),
         const SizedBox(height: 16),
@@ -4102,9 +4122,16 @@ class _UserRoleManagementWorkspaceState
                         TextField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
+                          readOnly: _creatingStudent,
+                          onChanged: (_) {
+                            if (_emailError != null) {
+                              setState(() => _emailError = null);
+                            }
+                          },
+                          decoration: InputDecoration(
                             labelText: '学生アカウント / メール',
-                            prefixIcon: Icon(Icons.mail_outline_rounded),
+                            prefixIcon: const Icon(Icons.mail_outline_rounded),
+                            errorText: _emailError,
                           ),
                         ),
                       ],
@@ -4187,7 +4214,17 @@ class _UserRoleManagementWorkspaceState
       );
       return;
     }
-    setState(() => _creatingStudent = true);
+    final normalizedEmail = email.toLowerCase();
+    if (_managedStudents.any(
+      (student) => student.email.trim().toLowerCase() == normalizedEmail,
+    )) {
+      setState(() => _emailError = _duplicateEmailMessage);
+      return;
+    }
+    setState(() {
+      _emailError = null;
+      _creatingStudent = true;
+    });
     try {
       final student = await ItClassApi.instance.createStudent(
         realName: name,
@@ -4221,6 +4258,10 @@ class _UserRoleManagementWorkspaceState
       }
     } catch (error) {
       if (mounted) {
+        if (error is ApiException && error.code == _emailInUseCode) {
+          setState(() => _emailError = _duplicateEmailMessage);
+          return;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('学生作成に失敗しました：${userFacingError(error)}')),
         );

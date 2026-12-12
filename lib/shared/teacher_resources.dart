@@ -1311,11 +1311,11 @@ class _TeacherExamEditorState extends State<_TeacherExamEditor> {
         'paperId',
         'maxAttempts',
         'shuffleQuestions',
-        'shuffleOptions',
         'resultPublishType',
         'showAnswer',
       ])
         field: _original![field],
+      'shuffleOptions': false,
     };
     for (final entry in _fields.entries) {
       final text = entry.value.text.trim();
@@ -1460,7 +1460,6 @@ class _TeacherExamEditorState extends State<_TeacherExamEditor> {
                           const Text('終了済みの試験は保存後も終了状態を保持します。'),
                         for (final setting in const {
                           'shuffleQuestions': '出題順をランダムにする',
-                          'shuffleOptions': '選択肢をランダムにする',
                           'showAnswer': '結果に参考解答を表示',
                         }.entries)
                           SwitchListTile(

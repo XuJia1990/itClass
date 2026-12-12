@@ -285,7 +285,7 @@ void main() {
 
     expect(find.text('学生のAI質問対応'), findsWidgets);
     expect(find.text('成績確認'), findsWidgets);
-    expect(find.text('システム管理'), findsWidgets);
+    expect(find.text('学生管理'), findsWidgets);
     expect(find.text('今日の学習を続けましょう'), findsNothing);
   });
 

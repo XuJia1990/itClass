@@ -1356,6 +1356,11 @@ class ItClassApi {
     return _studentProfileFromAccountJson(_asMap(data));
   }
 
+  Future<bool> examTitleExists(String title) => _get<bool>(
+    '/school/exam-teacher/exam/title-exists',
+    query: {'title': title},
+  );
+
   Future<int> createQuestion(
     ExamQuestion question, {
     required String programmingLanguage,
@@ -1364,29 +1369,46 @@ class ItClassApi {
     final data = await _post<dynamic>(
       '/school/exam-teacher/question/save',
       body: {
+        ..._examQuestionPayload(question),
         'teacherAccountIds': ?teacherAccountIds,
-        'type': question.type ?? questionTypeSingleChoice,
-        'difficulty': 1,
         'programmingLanguage': programmingLanguage,
-        'title': question.topic,
-        'content': question.question,
-        'referenceAnswer': _optionKey(question.answerIndex),
-        'analysis': question.explanation,
-        'defaultScore': question.score ?? 10,
-        'status': 0,
-        'options': [
-          for (var i = 0; i < question.options.length; i++)
-            {
-              'optionKey': _optionKey(i),
-              'content': question.options[i],
-              'correct': i == question.answerIndex,
-              'sort': i,
-            },
-        ],
       },
     );
     return _asInt(data) ?? 0;
   }
+
+  Future<int> addQuestionToExam(int examId, ExamQuestion question) async {
+    final data = await _post<dynamic>(
+      '/school/exam-teacher/exam/add-question',
+      query: {'id': '$examId'},
+      body: _examQuestionPayload(question),
+    );
+    return _asInt(data) ?? 0;
+  }
+
+  Map<String, dynamic> _examQuestionPayload(ExamQuestion question) => {
+    'type': question.type ?? questionTypeSingleChoice,
+    'difficulty': 1,
+    'title': question.topic.trim().isEmpty
+        ? String.fromCharCodes(
+            question.question.trim().split('\n').first.runes.take(80),
+          )
+        : question.topic,
+    'content': question.question,
+    'referenceAnswer': _optionKey(question.answerIndex),
+    'analysis': question.explanation,
+    'defaultScore': question.score ?? 10,
+    'status': 0,
+    'options': [
+      for (var i = 0; i < question.options.length; i++)
+        {
+          'optionKey': _optionKey(i),
+          'content': question.options[i],
+          'correct': i == question.answerIndex,
+          'sort': i,
+        },
+    ],
+  };
 
   Future<int> createPaper({
     required String title,

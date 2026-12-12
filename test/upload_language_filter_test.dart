@@ -17,6 +17,7 @@ void main() {
   Completer<void>? documentsGate;
   int? examStatus;
   var examTitle = '公開済みのテスト';
+  var titleExists = false;
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
@@ -24,6 +25,7 @@ void main() {
     documentsGate = null;
     examStatus = null;
     examTitle = '公開済みのテスト';
+    titleExists = false;
     documents = [
       {'id': 1, 'title': 'JAVA講義資料', 'programmingLanguage': 'JAVA'},
       {'id': 2, 'title': 'PHP講義資料', 'programmingLanguage': 'PHP'},
@@ -67,6 +69,10 @@ void main() {
             ],
           },
         ];
+      } else if (path.endsWith('/exam-teacher/exam/title-exists')) {
+        data = titleExists;
+      } else if (path.endsWith('/exam-teacher/exam/add-question')) {
+        data = 73;
       } else if (path.endsWith('/exam-teacher/exam/save') &&
           examStatus != null) {
         final exam = jsonDecode(request.body) as Map<String, dynamic>;
@@ -499,6 +505,52 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('adds a multiline question to the selected exam', (tester) async {
+    examStatus = 10;
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await reveal(tester, find.text('公開済みのテスト'));
+    await tap(tester, find.byTooltip('問題を追加'));
+    expect(find.text('問題を追加'), findsOneWidget);
+    await tester.enterText(field('問題文'), 'コードの出力は？');
+    final answer = field('選択肢 1');
+    expect(tester.widget<TextField>(answer).maxLines, isNull);
+    await tester.enterText(answer, '1行目\n2行目');
+    for (var i = 2; i <= 4; i++) {
+      await tester.enterText(field('選択肢 $i'), '他の回答 $i');
+    }
+    await tap(tester, find.widgetWithText(FilledButton, '追加する'));
+
+    final request = last('/exam-teacher/exam/add-question');
+    expect(request.url.queryParameters['id'], '31');
+    final payload = jsonDecode(request.body) as Map;
+    expect(payload['content'], 'コードの出力は？');
+    expect((payload['options'] as List).first['content'], '1行目\n2行目');
+    expect(find.text('試験に問題を追加しました。'), findsOneWidget);
+    expect(find.byTooltip('最新の内容を取得して編集'), findsOneWidget);
+  });
+
+  testWidgets('regenerated questions cannot save under a duplicate test name', (
+    tester,
+  ) async {
+    titleExists = true;
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    final generate = find.text('AIで選択問題を生成');
+    await tap(tester, generate);
+    await tap(tester, generate);
+    final save = find.text('確認済みテストを保存');
+    await tap(tester, save);
+
+    expect(
+      last('/exam-teacher/exam/title-exists').url.queryParameters['title'],
+      'Flutter講義資料1 テスト',
+    );
+    expect(find.text('同じテスト名がすでに使われています。'), findsOneWidget);
+    expect(save, findsOneWidget);
+    expect(requests.where((r) => r.url.path.endsWith('/save')), isEmpty);
+  });
 
   testWidgets(
     'All uses first assigned language for test materials and saved payload',

@@ -966,6 +966,20 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
     if (changed == true && mounted) await _load();
   }
 
+  Future<void> _addQuestion(int id, String title) async {
+    final added = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _TeacherExamQuestionDialog(examId: id, examTitle: title),
+    );
+    if (added == true && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('試験に問題を追加しました。')));
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -1042,15 +1056,25 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (item['editable'] == true)
+                  if (item['editable'] == true) ...[
                     IconButton(
                       tooltip: '最新の内容を取得して編集',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: _asInt(item['id']) == null
                           ? null
                           : () => _edit(_asInt(item['id'])!),
-                    )
-                  else
+                    ),
+                    IconButton(
+                      tooltip: '問題を追加',
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: _asInt(item['id']) == null
+                          ? null
+                          : () => _addQuestion(
+                              _asInt(item['id'])!,
+                              _asString(item['title']),
+                            ),
+                    ),
+                  ] else
                     const Icon(Icons.lock_outline),
                 ],
               ),
@@ -1080,6 +1104,93 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
         ],
       ),
     ],
+  );
+}
+
+class _TeacherExamQuestionDialog extends StatefulWidget {
+  const _TeacherExamQuestionDialog({
+    required this.examId,
+    required this.examTitle,
+  });
+
+  final int examId;
+  final String examTitle;
+
+  @override
+  State<_TeacherExamQuestionDialog> createState() =>
+      _TeacherExamQuestionDialogState();
+}
+
+class _TeacherExamQuestionDialogState
+    extends State<_TeacherExamQuestionDialog> {
+  ExamQuestion _question = _newExamQuestion;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (!_isCompleteExamQuestion(_question)) {
+      setState(() => _error = '問題文、すべての選択肢と正解を入力してください。');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final id = await ItClassApi.instance.addQuestionToExam(
+        widget.examId,
+        _question,
+      );
+      if (id <= 0) throw const ApiException('問題の追加を確認できませんでした。');
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('問題を追加'),
+      content: SizedBox(
+        width: 620,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.examTitle),
+              const SizedBox(height: 12),
+              AbsorbPointer(
+                absorbing: _saving,
+                child: _EditableQuestionDraft(
+                  question: _question,
+                  onChanged: (question) => setState(() => _question = question),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (_error != null)
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('閉じる'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? '保存中' : '追加する'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -1217,6 +1328,12 @@ class _TeacherExamEditorState extends State<_TeacherExamEditor> {
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
+        if (error is ApiException && error.code == _duplicateExamTitleCode) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(_duplicateExamTitleMessage)),
+          );
+          return;
+        }
         setState(() {
           _conflict = error is ApiException && error.code == 1004002045;
           _error = _conflict

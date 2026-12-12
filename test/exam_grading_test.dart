@@ -246,6 +246,7 @@ void main() {
         );
         expect(find.byType(DropdownButtonFormField<int>), findsNothing);
         expect(find.text('採点状況'), findsNothing);
+        expect(find.byTooltip('一覧・絞り込み'), findsNothing);
         final initialRequest = requests.lastWhere(
           (request) => request.url.path.endsWith('/exam-teacher/attempt/page'),
         );

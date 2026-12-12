@@ -23,7 +23,7 @@ class _ResponsiveShell extends StatelessWidget {
   final int activeIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onLogout;
-  final Widget middle;
+  final Widget? middle;
   final Widget content;
   final Set<int> notificationIndices;
 
@@ -34,6 +34,7 @@ class _ResponsiveShell extends StatelessWidget {
         final desktop = constraints.maxWidth >= 980;
         final tablet = constraints.maxWidth >= 720 && !desktop;
 
+        final middle = this.middle;
         if (desktop) {
           return Scaffold(
             backgroundColor: _AppPalette.canvas,
@@ -50,14 +51,17 @@ class _ResponsiveShell extends StatelessWidget {
                   onSelect: onSelect,
                   onLogout: onLogout,
                 ),
-                Container(
-                  width: 310,
-                  decoration: const BoxDecoration(
-                    color: _AppPalette.paper,
-                    border: Border(right: BorderSide(color: _AppPalette.line)),
+                if (middle != null)
+                  Container(
+                    width: 310,
+                    decoration: const BoxDecoration(
+                      color: _AppPalette.paper,
+                      border: Border(
+                        right: BorderSide(color: _AppPalette.line),
+                      ),
+                    ),
+                    child: middle,
                   ),
-                  child: middle,
-                ),
                 Expanded(child: SafeArea(child: content)),
               ],
             ),
@@ -68,7 +72,7 @@ class _ResponsiveShell extends StatelessWidget {
           backgroundColor: _AppPalette.canvas,
           appBar: AppBar(
             actions: [
-              if (!tablet)
+              if (!tablet && middle != null)
                 Builder(
                   builder: (context) => IconButton(
                     tooltip: '一覧・絞り込み',
@@ -99,7 +103,7 @@ class _ResponsiveShell extends StatelessWidget {
               compact: true,
             ),
           ),
-          endDrawer: tablet
+          endDrawer: tablet || middle == null
               ? null
               : Drawer(
                   child: SafeArea(
@@ -121,7 +125,7 @@ class _ResponsiveShell extends StatelessWidget {
                     ),
                   ),
                 ),
-          body: tablet
+          body: tablet && middle != null
               ? Row(
                   children: [
                     SizedBox(width: 310, child: middle),
@@ -2969,6 +2973,24 @@ class _LearningUploadWorkspace extends StatefulWidget {
       _LearningUploadWorkspaceState();
 }
 
+const _newExamQuestion = ExamQuestion(
+  topic: '',
+  question: '',
+  options: ['', '', '', ''],
+  answerIndex: 0,
+  explanation: '',
+);
+
+const _duplicateExamTitleCode = 1004002056;
+const _duplicateExamTitleMessage = '同じテスト名がすでに使われています。';
+
+bool _isCompleteExamQuestion(ExamQuestion question) =>
+    question.question.trim().isNotEmpty &&
+    question.options.length >= 2 &&
+    question.options.every((option) => option.trim().isNotEmpty) &&
+    question.answerIndex >= 0 &&
+    question.answerIndex < question.options.length;
+
 const _allTestLessons = -1;
 
 String _testLessonRange(List<Lesson> lessons) {
@@ -3305,18 +3327,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
   }
 
   void _addDraftQuestion() {
-    setState(
-      () => _draftQuestions = [
-        ..._draftQuestions,
-        const ExamQuestion(
-          topic: '',
-          question: '',
-          options: ['', '', '', ''],
-          answerIndex: 0,
-          explanation: '',
-        ),
-      ],
-    );
+    setState(() => _draftQuestions = [..._draftQuestions, _newExamQuestion]);
   }
 
   Future<void> _uploadDraftTest() async {
@@ -3327,15 +3338,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       _notice('制限時間には0以上の整数を入力してください。');
       return;
     }
-    if (title.isEmpty ||
-        _draftQuestions.any(
-          (question) =>
-              question.question.trim().isEmpty ||
-              question.options.length < 2 ||
-              question.options.any((option) => option.trim().isEmpty) ||
-              question.answerIndex < 0 ||
-              question.answerIndex >= question.options.length,
-        )) {
+    if (title.isEmpty || !_draftQuestions.every(_isCompleteExamQuestion)) {
       _notice('テスト名、問題文、すべての選択肢と正解を入力してください。');
       return;
     }
@@ -3367,6 +3370,11 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
     }
     setState(() => _savingTest = true);
     try {
+      if (await ItClassApi.instance.examTitleExists(title)) {
+        if (mounted) _notice(_duplicateExamTitleMessage);
+        return;
+      }
+      if (!mounted) return;
       for (var i = _savedQuestionIds.length; i < _draftQuestions.length; i++) {
         final question = _draftQuestions[i];
         final id = await ItClassApi.instance.createQuestion(
@@ -3416,7 +3424,13 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       });
       _notice('テストを保存しました。学生はすぐに受験できます。');
     } catch (error) {
-      if (mounted) _notice('テスト保存に失敗しました：${userFacingError(error)}');
+      if (mounted) {
+        _notice(
+          error is ApiException && error.code == _duplicateExamTitleCode
+              ? _duplicateExamTitleMessage
+              : 'テスト保存に失敗しました：${userFacingError(error)}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _savingTest = false);
     }
@@ -3867,16 +3881,16 @@ class _TeacherTestUploadPanel extends StatelessWidget {
 
 class _EditableQuestionDraft extends StatelessWidget {
   const _EditableQuestionDraft({
-    required this.number,
+    this.number,
     required this.question,
     required this.onChanged,
-    required this.onDelete,
+    this.onDelete,
   });
 
-  final int number;
+  final int? number;
   final ExamQuestion question;
   final ValueChanged<ExamQuestion> onChanged;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -3890,22 +3904,24 @@ class _EditableQuestionDraft extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '第 $number 問',
-                  style: const TextStyle(fontWeight: FontWeight.w900),
+          if (number != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '第 $number 問',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
                 ),
-              ),
-              IconButton(
-                tooltip: '削除',
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+                IconButton(
+                  tooltip: '削除',
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           TextFormField(
             initialValue: question.question,
             decoration: const InputDecoration(labelText: '問題文'),
@@ -3918,6 +3934,9 @@ class _EditableQuestionDraft extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: TextFormField(
                 initialValue: question.options[i],
+                minLines: 1,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
                 decoration: InputDecoration(labelText: '選択肢 ${i + 1}'),
                 onChanged: (value) {
                   final options = List<String>.of(question.options);
@@ -3928,12 +3947,17 @@ class _EditableQuestionDraft extends StatelessWidget {
             ),
           DropdownButtonFormField<int>(
             initialValue: question.answerIndex,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: '正解'),
             items: [
               for (var i = 0; i < question.options.length; i++)
                 DropdownMenuItem<int>(
                   value: i,
-                  child: Text('選択肢 ${i + 1}: ${question.options[i]}'),
+                  child: Text(
+                    '選択肢 ${i + 1}: ${question.options[i]}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: (value) {

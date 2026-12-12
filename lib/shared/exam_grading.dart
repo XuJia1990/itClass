@@ -56,8 +56,7 @@ String _attemptStatus(dynamic value) => switch (_asInt(value)) {
 };
 
 class _TeacherGradingWorkspace extends StatefulWidget {
-  const _TeacherGradingWorkspace({this.onTotalChanged});
-  final ValueChanged<int>? onTotalChanged;
+  const _TeacherGradingWorkspace();
   @override
   State<_TeacherGradingWorkspace> createState() =>
       _TeacherGradingWorkspaceState();
@@ -116,7 +115,6 @@ class _TeacherGradingWorkspaceState extends State<_TeacherGradingWorkspace>
           _rows = result.list;
           _total = result.total;
         });
-        widget.onTotalChanged?.call(result.total);
       }
     } catch (error) {
       if (mounted && generation == _generation) {

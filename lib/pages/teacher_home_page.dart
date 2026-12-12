@@ -19,7 +19,6 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
   List<SchoolClassroom> _classrooms = const [];
   List<StudentProfile> _studentsFromApi = const [];
   List<StudentProfile> _allStudentsFromApi = const [];
-  int _gradingTotal = 0;
   bool _loading = false;
   int _navigationRevision = 0;
   final _navigationReads = _NavigationRefreshQueue();
@@ -105,7 +104,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     );
   }
 
-  Widget _teacherMiddlePanel() {
+  Widget? _teacherMiddlePanel() {
     switch (_section) {
       case TeacherSection.pendingAi:
         return _HistoryPanel(
@@ -174,23 +173,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
           ],
         );
       case TeacherSection.codeScoring:
-        return Container(
-          color: _AppPalette.paper,
-          child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-              children: [
-                _CompactListCard(
-                  selected: true,
-                  title: '成績確認',
-                  subtitle: '$_gradingTotal件',
-                  detail: '学生の提出履歴と採点状況を確認します。',
-                  onTap: () => setState(() => _navigationRevision++),
-                ),
-              ],
-            ),
-          ),
-        );
+        return null;
       case TeacherSection.system:
         return _HistoryPanel(
           title: '学生管理',
@@ -274,13 +257,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
           onSubmit: () => unawaited(_answerRequest()),
         );
       case TeacherSection.codeScoring:
-        return _TeacherGradingWorkspace(
-          onTotalChanged: (total) {
-            if (mounted && total != _gradingTotal) {
-              setState(() => _gradingTotal = total);
-            }
-          },
-        );
+        return const _TeacherGradingWorkspace();
       case TeacherSection.studentMessages:
         if (_loading && _teacherStudents.isEmpty) {
           return const Center(child: CircularProgressIndicator());
@@ -532,11 +509,6 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
         _studentsFromApi = value;
         _selectedStudent = _indexOfConversation(value, selected);
       }),
-      load(
-        '成績',
-        ItClassApi.instance.examAttempts,
-        (value) => _gradingTotal = value.total,
-      ),
     ]);
     if (!mounted) return;
     setState(() {

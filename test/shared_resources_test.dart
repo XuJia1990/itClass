@@ -1491,6 +1491,13 @@ class _StudentApiFixture {
           'welcomeMessage': _globalWelcome,
           'autoAnswerEnabled': true,
         });
+      case '/app-api/school/ai-tutor/conversation/unread-teacher-reply':
+        _expectRequest(
+          request,
+          'GET',
+          '/school/ai-tutor/conversation/unread-teacher-reply',
+        );
+        return _envelope(0);
       case '/app-api/school/ai-tutor/conversation/page':
         return _envelope(_page([]));
       case '/app-api/school/course-video/page':

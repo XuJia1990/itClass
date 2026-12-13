@@ -881,6 +881,15 @@ extension _TeacherExamManagementApi on ItClassApi {
     await _post<dynamic>('/school/exam-teacher/exam/save', body: payload);
   }
 
+  Future<void> _deleteTeacherExam(int id) async {
+    final deleted = await _send<bool>(
+      'DELETE',
+      '/school/exam-teacher/exam/delete',
+      query: {'id': '$id'},
+    );
+    if (!deleted) throw const ApiException('試験の削除を確認できませんでした。');
+  }
+
   Future<void> _closeTeacherExam(int id) async {
     final closed = await _put<dynamic>(
       '/school/exam-teacher/exam/close',
@@ -915,6 +924,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
   int _total = 0;
   int _request = 0;
   bool _loading = false;
+  bool _deleting = false;
   String? _error;
 
   @override
@@ -944,6 +954,11 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
         widget.languages,
       );
       if (!mounted || request != _request) return;
+      final lastPage = max(1, (result.total + 19) ~/ 20);
+      if (_page > lastPage) {
+        await _load(page: lastPage);
+        return;
+      }
       setState(() {
         _items = result.list;
         _total = result.total;
@@ -966,6 +981,13 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
     if (changed == true && mounted) await _load();
   }
 
+  Future<void> _manageQuestions(int id, String title) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _TeacherExamQuestionList(examId: id, examTitle: title),
+    );
+  }
+
   Future<void> _addQuestion(int id, String title) async {
     final added = await showDialog<bool>(
       context: context,
@@ -978,6 +1000,146 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
       ).showSnackBar(const SnackBar(content: Text('試験に問題を追加しました。')));
       await _load();
     }
+  }
+
+  Future<void> _delete(int id, String title) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final colors = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: const Text('試験を削除しますか？'),
+          content: Text(
+            '「$title」を一覧から削除します。新しい受験はできなくなります。受験中の答案と提出済みの成績は残ります。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('キャンセル'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('試験を削除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted || _deleting) return;
+    setState(() => _deleting = true);
+    try {
+      await ItClassApi.instance._deleteTeacherExam(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('試験を削除しました。')));
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('試験を削除できませんでした：${userFacingError(error)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  Widget _examCard(Map<String, dynamic> item) {
+    final id = _asInt(item['id']);
+    final title = _asString(item['title']);
+    final status = _asInt(item['status']);
+    final enabled = id != null && !_deleting;
+    final teachers = _asList(item['teachers'])
+        .map(
+          (teacher) => _responsibleTeacherLabel(
+            ResourceTeacher.fromJson(_asMap(teacher)),
+          ),
+        )
+        .join('、');
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      children: [
+        if (status == 10)
+          IconButton(
+            tooltip: '試しに受験',
+            icon: const Icon(Icons.play_arrow_outlined),
+            onPressed: enabled
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _TeacherExamTrialPage(examId: id),
+                    ),
+                  )
+                : null,
+          ),
+        if (item['editable'] == true) ...[
+          IconButton(
+            tooltip: '最新の内容を取得して編集',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: enabled ? () => _edit(id) : null,
+          ),
+          IconButton(
+            tooltip: '問題を追加',
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: enabled ? () => _addQuestion(id, title) : null,
+          ),
+          IconButton(
+            tooltip: '問題の一覧・削除',
+            icon: const Icon(Icons.list_alt_outlined),
+            onPressed: enabled ? () => _manageQuestions(id, title) : null,
+          ),
+          IconButton(
+            tooltip: '試験を削除',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: enabled ? () => _delete(id, title) : null,
+          ),
+        ] else
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Icon(Icons.lock_outline),
+          ),
+      ],
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 460;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                title: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(title),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _StatusPill(_teacherExamStatusLabel(status)),
+                    if (teachers.isNotEmpty) Text(teachers),
+                  ],
+                ),
+                trailing: compact ? null : actions,
+              ),
+              if (compact)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: actions,
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -995,7 +1157,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
           Text('試験', style: Theme.of(context).textTheme.titleLarge),
           IconButton(
             tooltip: '一覧を再読み込み',
-            onPressed: _loading ? null : () => _load(),
+            onPressed: _loading || _deleting ? null : () => _load(),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -1012,74 +1174,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
       else if (_items.isEmpty)
         const Text('該当するデータがありません。')
       else
-        for (final item in _items)
-          Card(
-            margin: const EdgeInsets.only(bottom: 16),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 12,
-              ),
-              title: Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_asString(item['title'])),
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _StatusPill(_teacherExamStatusLabel(_asInt(item['status']))),
-                  Text(
-                    _asList(item['teachers'])
-                        .map(
-                          (teacher) => _responsibleTeacherLabel(
-                            ResourceTeacher.fromJson(_asMap(teacher)),
-                          ),
-                        )
-                        .join('、'),
-                  ),
-                ],
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_asInt(item['status']) == 10) ...[
-                    IconButton(
-                      tooltip: '試しに受験',
-                      icon: const Icon(Icons.play_arrow_outlined),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _TeacherExamTrialPage(
-                            examId: _asInt(item['id'])!,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (item['editable'] == true) ...[
-                    IconButton(
-                      tooltip: '最新の内容を取得して編集',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: _asInt(item['id']) == null
-                          ? null
-                          : () => _edit(_asInt(item['id'])!),
-                    ),
-                    IconButton(
-                      tooltip: '問題を追加',
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed: _asInt(item['id']) == null
-                          ? null
-                          : () => _addQuestion(
-                              _asInt(item['id'])!,
-                              _asString(item['title']),
-                            ),
-                    ),
-                  ] else
-                    const Icon(Icons.lock_outline),
-                ],
-              ),
-            ),
-          ),
+        for (final item in _items) _examCard(item),
       const SizedBox(height: 8),
       Wrap(
         spacing: 16,
@@ -1088,7 +1183,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
         children: [
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(80, 44)),
-            onPressed: _loading || _page <= 1
+            onPressed: _loading || _deleting || _page <= 1
                 ? null
                 : () => _load(page: _page - 1),
             child: const Text('前へ'),
@@ -1096,7 +1191,7 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
           Text('$_page ページ / 全 $_total 件'),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(80, 44)),
-            onPressed: _loading || _page * 20 >= _total
+            onPressed: _loading || _deleting || _page * 20 >= _total
                 ? null
                 : () => _load(page: _page + 1),
             child: const Text('次へ'),
@@ -1104,6 +1199,144 @@ class _TeacherExamManagementState extends State<_TeacherExamManagement>
         ],
       ),
     ],
+  );
+}
+
+class _TeacherExamQuestionList extends StatefulWidget {
+  const _TeacherExamQuestionList({
+    required this.examId,
+    required this.examTitle,
+  });
+
+  final int examId;
+  final String examTitle;
+
+  @override
+  State<_TeacherExamQuestionList> createState() =>
+      _TeacherExamQuestionListState();
+}
+
+class _TeacherExamQuestionListState extends State<_TeacherExamQuestionList> {
+  List<Map<String, dynamic>> _questions = const [];
+  bool _loading = true;
+  bool _deleting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final questions = await ItClassApi.instance.teacherExamQuestions(
+        widget.examId,
+      );
+      if (mounted) setState(() => _questions = questions);
+    } catch (error) {
+      if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _remove(int id, String title) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('この問題を削除しますか？'),
+        content: Text('「$title」は新しい受験に出題されなくなります。作成済みの答案には残ります。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() {
+      _deleting = true;
+      _error = null;
+    });
+    try {
+      await ItClassApi.instance.removeQuestionFromExam(widget.examId, id);
+      if (!mounted) return;
+      setState(() {
+        _questions = _questions
+            .where((question) => _asInt(question['id']) != id)
+            .toList();
+      });
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = userFacingError(error));
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  Widget _questionTile(int index, Map<String, dynamic> question) {
+    final id = _asInt(question['id']);
+    final title = _asString(
+      question['questionTitle'],
+      fallback: '問題 ${index + 1}',
+    );
+    final content = _asString(question['questionContent']).trim();
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: content.isEmpty || content == title ? null : Text(content),
+      trailing: IconButton(
+        tooltip: '問題を削除',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: _loading || _deleting || id == null
+            ? null
+            : () => _remove(id, title),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_deleting,
+    child: AlertDialog(
+      title: const Text('試験の問題'),
+      content: SizedBox(
+        width: 620,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text(widget.examTitle),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              _InlineNotice(
+                tone: _NoticeTone.warning,
+                title: '処理できませんでした',
+                message: _error!,
+              ),
+            if (!_loading && _error == null && _questions.isEmpty)
+              const Text('試験に問題がありません。'),
+            for (final (index, question) in _questions.indexed)
+              _questionTile(index, question),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _deleting ? null : () => Navigator.pop(context),
+          child: const Text('閉じる'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -1336,7 +1569,11 @@ class _TeacherExamEditorState extends State<_TeacherExamEditor> {
       if (mounted) {
         if (error is ApiException && error.code == _duplicateExamTitleCode) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text(_duplicateExamTitleMessage)),
+            SnackBar(
+              content: Text(
+                _duplicateExamTitleMessage(payload['title'] as String),
+              ),
+            ),
           );
           return;
         }

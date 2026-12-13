@@ -435,6 +435,7 @@ class _CompactListCard extends StatelessWidget {
     this.badge,
     this.showNotificationDot = false,
     this.notificationLabel = '未読メッセージあり',
+    this.trailing,
   });
 
   final String title;
@@ -446,6 +447,7 @@ class _CompactListCard extends StatelessWidget {
   final String? badge;
   final bool showNotificationDot;
   final String notificationLabel;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -520,6 +522,7 @@ class _CompactListCard extends StatelessWidget {
                       ),
                     if (showNotificationDot)
                       _NotificationDot(label: notificationLabel),
+                    ?trailing,
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -2998,7 +3001,9 @@ const _newExamQuestion = ExamQuestion(
 );
 
 const _duplicateExamTitleCode = 1004002056;
-const _duplicateExamTitleMessage = '同じテスト名がすでに使われています。';
+
+String _duplicateExamTitleMessage(String title) =>
+    '同じテスト名がすでに使われています。\n「$title」';
 
 bool _isCompleteExamQuestion(ExamQuestion question) =>
     question.question.trim().isNotEmpty &&
@@ -3198,7 +3203,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
                 _selectedTestLessonId = index == _allTestLessons
                     ? _allTestLessons
                     : lessons[index].id;
-                _syncTestDefaults(force: true);
+                _syncTestDefaults();
               }),
               onQuestionCountChanged: (count) =>
                   setState(() => _questionCount = count),
@@ -3384,10 +3389,11 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       _savedQuestionIds.clear();
       _savedPaperId = null;
     }
+    ScaffoldMessenger.of(context).clearSnackBars();
     setState(() => _savingTest = true);
     try {
       if (await ItClassApi.instance.examTitleExists(title)) {
-        if (mounted) _notice(_duplicateExamTitleMessage);
+        if (mounted) _notice(_duplicateExamTitleMessage(title));
         return;
       }
       if (!mounted) return;
@@ -3443,7 +3449,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
       if (mounted) {
         _notice(
           error is ApiException && error.code == _duplicateExamTitleCode
-              ? _duplicateExamTitleMessage
+              ? _duplicateExamTitleMessage(title)
               : 'テスト保存に失敗しました：${userFacingError(error)}',
         );
       }

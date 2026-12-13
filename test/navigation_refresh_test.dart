@@ -20,6 +20,9 @@ void main() {
   var revision = 1;
   Completer<http.Response>? delayedTopics;
   var failTopics = false;
+  var aiUnread = false;
+  var aiDeleted = false;
+  var directUnread = false;
   Completer<http.Response>? delayedMessages;
 
   setUp(() {
@@ -29,6 +32,9 @@ void main() {
     revision = 1;
     delayedTopics = null;
     failTopics = false;
+    aiUnread = false;
+    aiDeleted = false;
+    directUnread = false;
     delayedMessages = null;
     ItClassSession.current = AuthSession.fromJson({
       'userId': 7,
@@ -50,12 +56,25 @@ void main() {
             'nickname': '名前$revision',
             'email': 'user$revision@example.test',
           });
+        case 'ai-tutor/conversation/unread-teacher-reply':
+          return response(aiUnread && !aiDeleted ? 1 : 0);
+        case 'ai-tutor/conversation/read-teacher-reply':
+          aiUnread = false;
+          return response(true);
+        case 'ai-tutor/conversation/delete':
+          aiDeleted = true;
+          return response(true);
         case 'ai-tutor/conversation/page':
           if (delayedTopics != null) return delayedTopics!.future;
           if (failTopics) return response(null, code: 500);
           return response(
             page([
-              {'id': 1, 'title': '会話$revision'},
+              if (!aiDeleted)
+                {
+                  'id': 1,
+                  'title': '会話$revision',
+                  'unreadTeacherReply': aiUnread,
+                },
             ]),
           );
         case 'ai-tutor/ask':
@@ -102,6 +121,7 @@ void main() {
                 'peerAccountId': 8,
                 'peerRealName': '相手',
                 'lastMessageId': 1,
+                'unreadCount': directUnread ? 1 : 0,
               },
             ]),
           );
@@ -259,6 +279,9 @@ void main() {
     await tap(t, '質問・AI回答');
     expect(find.textContaining('一部のデータを読み込めませんでした'), findsOneWidget);
     failTopics = false;
+    aiUnread = false;
+    aiDeleted = false;
+    directUnread = false;
     revision = 3;
     await tap(t, '質問・AI回答');
     expect(find.text('会話3'), findsWidgets);
@@ -287,6 +310,73 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets('teacher reply turns on the student menu dot until opened', (
+    t,
+  ) async {
+    final semantics = t.ensureSemantics();
+    try {
+      await mount(t);
+      final dot = find.bySemanticsLabel(RegExp('先生に質問：未対応の通知あり'));
+      expect(dot, findsNothing);
+      aiUnread = true;
+      SchoolChatRealtime.instance.receiveFrameForTesting(
+        jsonEncode({
+          'type': 'school-ai-question-changed',
+          'content': {'questionId': 1},
+        }),
+      );
+      await t.pumpAndSettle();
+      expect(dot, findsOneWidget);
+
+      await tap(t, '先生に質問');
+      await tap(t, 'AI会話への先生の回答を見る');
+      expect(find.text('最新の回答1'), findsOneWidget);
+      expect(dot, findsNothing);
+      final request = requests.singleWhere(
+        (r) => r.url.path.endsWith('/conversation/read-teacher-reply'),
+      );
+      expect(request.url.queryParameters, {'id': '1', 'replyId': '1'});
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('unread direct messages also turn on the student menu dot', (
+    t,
+  ) async {
+    final semantics = t.ensureSemantics();
+    try {
+      directUnread = true;
+      await mount(t);
+      expect(find.bySemanticsLabel(RegExp('先生に質問：未対応の通知あり')), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('deleting the selected AI conversation removes its history', (
+    t,
+  ) async {
+    await mount(t);
+    await tap(t, '会話1');
+    expect(find.text('最新の回答1'), findsOneWidget);
+    await t.tap(find.byTooltip('AI会話を削除'));
+    await t.pumpAndSettle();
+    await tap(t, 'キャンセル');
+    expect(aiDeleted, isFalse);
+    await t.tap(find.byTooltip('AI会話を削除'));
+    await t.pumpAndSettle();
+    await tap(t, '削除する');
+
+    final request = requests.singleWhere((r) => r.method == 'DELETE');
+    expect(request.url.queryParameters, {'id': '1'});
+    expect(find.text('会話1'), findsNothing);
+    expect(find.text('最新の回答1'), findsNothing);
+    expect(find.text('AI会話履歴がありません'), findsOneWidget);
+    await tap(t, '質問・AI回答');
+    expect(find.text('会話1'), findsNothing);
+  });
+
   testWidgets(
     'a slow history refresh never overwrites a newer sent AI message',
     (t) async {

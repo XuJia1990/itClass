@@ -47,7 +47,13 @@ class _StudentHomePageState extends State<StudentHomePage> {
   int _chatRequestId = 0;
   int _contactsRequestId = 0;
   int _aiRequestId = 0;
+  int _aiTopicsRequestId = 0;
+  int _aiHistoryRefreshId = 0;
+  int _aiUnreadRequestId = 0;
   int? _aiConversationId;
+  int? _unreadAiConversationId;
+  final _deletingAiConversations = <int>{};
+  final _readAiReplyIds = <int, int>{};
   int? _chatConversationId;
   int? _examAttemptId;
   int? _loadedExamId;
@@ -77,6 +83,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   final _teacherInput = TextEditingController();
   final _codeInput = TextEditingController();
   StreamSubscription<ChatMessage>? _chatMessageSubscription;
+  StreamSubscription<void>? _aiReplySubscription;
 
   final List<ChatMessage> _aiMessages = [];
 
@@ -284,12 +291,16 @@ class _StudentHomePageState extends State<StudentHomePage> {
     _chatMessageSubscription = SchoolChatRealtime.instance.messages.listen(
       _handleRealtimeChatMessage,
     );
+    _aiReplySubscription = SchoolChatRealtime.instance.aiQuestionChanges.listen(
+      (_) => unawaited(_refreshAiAfterReply()),
+    );
     _initialLoad = _loadStudentData();
   }
 
   @override
   void dispose() {
     unawaited(_chatMessageSubscription?.cancel());
+    unawaited(_aiReplySubscription?.cancel());
     _navigationReads.dispose();
     _examAutosave?.dispose();
     _aiInput.dispose();
@@ -307,6 +318,11 @@ class _StudentHomePageState extends State<StudentHomePage> {
       profileAvatar: ItClassSession.current?.avatar ?? '',
       activeIndex: StudentSection.values.indexOf(_section),
       items: _studentMenu,
+      notificationIndices: {
+        if (_unreadAiConversationId != null ||
+            _chatContacts.any((contact) => contact.unreadCount > 0))
+          StudentSection.askTeacher.index,
+      },
       onSelect: (index) {
         final section = StudentSection.values[index];
         setState(() {
@@ -457,7 +473,21 @@ class _StudentHomePageState extends State<StudentHomePage> {
                 title: topic.title,
                 subtitle: topic.category,
                 detail: topic.question,
-                onTap: () => _loadAiTopic(topic),
+                selected: topic.id != null && topic.id == _aiConversationId,
+                showNotificationDot: topic.unreadTeacherReply,
+                onTap: () {
+                  final id = topic.id;
+                  if (id != null) unawaited(_loadAiTopic(id));
+                },
+                trailing: topic.id == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'AI会話を削除',
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        onPressed: _canDeleteAiConversation(topic.id!)
+                            ? () => _deleteAiConversation(topic)
+                            : null,
+                      ),
               ),
           ],
         );
@@ -789,7 +819,29 @@ class _StudentHomePageState extends State<StudentHomePage> {
         final selectedExam = _apiExams[examIndex];
         return Column(children: [Expanded(child: _examContent(selectedExam))]);
       case StudentSection.askTeacher:
-        return _teacherContent();
+        final unreadAiId = _unreadAiConversationId;
+        if (unreadAiId == null) return _teacherContent();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.mark_chat_unread_outlined),
+                  label: const Text('AI会話への先生の回答を見る'),
+                  onPressed: () {
+                    setState(() => _section = StudentSection.aiChat);
+                    unawaited(_loadAiTopic(unreadAiId));
+                    unawaited(_refreshAiAfterReply());
+                  },
+                ),
+              ),
+            ),
+            Expanded(child: _teacherContent()),
+          ],
+        );
       case StudentSection.settings:
         return _ProfileSettingsWorkspace(
           roleTitle: '学生設定',
@@ -1197,7 +1249,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
 
   void _sendAiMessage() {
     final text = _aiInput.text.trim();
-    if (text.isEmpty || _aiSending || _aiLoading) return;
+    if (text.isEmpty ||
+        _aiSending ||
+        _aiLoading ||
+        _deletingAiConversations.contains(_aiConversationId)) {
+      return;
+    }
     final requestId = ++_aiRequestId;
     setState(() {
       _aiSending = true;
@@ -1219,8 +1276,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       );
       if (!mounted || requestId != _aiRequestId) return;
       setState(() => _aiMessages.add(ChatMessage.ai(answer)));
-      final topics = await ItClassApi.instance.aiConversations();
-      if (mounted) setState(() => _apiTopics = topics.list);
+      await _refreshAiTopics();
     } catch (error) {
       if (!mounted || requestId != _aiRequestId) return;
       setState(
@@ -1231,6 +1287,11 @@ class _StudentHomePageState extends State<StudentHomePage> {
     } finally {
       if (mounted && requestId == _aiRequestId) {
         setState(() => _aiSending = false);
+        if (_unreadAiConversationId != null &&
+            _unreadAiConversationId == _aiConversationId &&
+            _section == StudentSection.aiChat) {
+          unawaited(_refreshAiAfterReply());
+        }
       }
     }
   }
@@ -1509,11 +1570,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
           (value) => _availableClassrooms = value,
         ),
       if (needs(StudentSection.aiChat)) ...[
-        load(
-          'AI会話',
-          () => ItClassApi.instance.aiConversations(),
-          (value) => _apiTopics = value.list,
-        ),
+        load('AI会話', _refreshAiTopics, (_) {}),
         load('AI設定', ItClassApi.instance.aiTutorConfig, (config) {
           _aiWelcomeMessage = config.welcomeMessage;
           _aiAutoAnswerEnabled = config.autoAnswerEnabled;
@@ -1585,6 +1642,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         }),
       ],
       if (needs(StudentSection.askTeacher)) ...[
+        _refreshAiUnread(),
         _refreshTeacherDirectory(),
         _refreshTeacherContacts(),
         if (section != null) load('会話履歴', _refreshTeacherMessages, (_) {}),
@@ -1760,11 +1818,60 @@ class _StudentHomePageState extends State<StudentHomePage> {
     });
   }
 
-  Future<void> _loadAiTopic(Topic topic) async {
-    if (topic.id == null) return;
+  bool _canDeleteAiConversation(int id) =>
+      !_deletingAiConversations.contains(id) &&
+      !(id == _aiConversationId && _aiSending);
+
+  Future<void> _deleteAiConversation(Topic topic) async {
+    final id = topic.id!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('AI会話を削除しますか？'),
+        content: Text('「${topic.title}」を履歴から削除します。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || !_canDeleteAiConversation(id)) return;
+    setState(() => _deletingAiConversations.add(id));
+    try {
+      await ItClassApi.instance.deleteAiConversation(id);
+      if (!mounted) return;
+      // Discard any older list response that might still include this topic.
+      ++_aiTopicsRequestId;
+      ++_aiUnreadRequestId;
+      setState(() {
+        _apiTopics = _apiTopics.where((item) => item.id != id).toList();
+        if (_unreadAiConversationId == id) _unreadAiConversationId = null;
+        _readAiReplyIds.remove(id);
+      });
+      if (_aiConversationId == id) _startNewAiTopic();
+      await _refreshAiUnread();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('AI会話を削除できませんでした：${userFacingError(error)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deletingAiConversations.remove(id));
+    }
+  }
+
+  Future<void> _loadAiTopic(int id) async {
+    if (_deletingAiConversations.contains(id)) return;
     final requestId = ++_aiRequestId;
     setState(() {
-      _aiConversationId = topic.id;
+      _aiConversationId = id;
       _aiLoading = true;
       _aiSending = false;
       _aiInput.clear();
@@ -1773,15 +1880,14 @@ class _StudentHomePageState extends State<StudentHomePage> {
         ..add(ChatMessage.ai('会話履歴を読み込み中です。'));
     });
     try {
-      final messages = await ItClassApi.instance.aiConversationQuestions(
-        topic.id!,
-      );
+      final messages = await ItClassApi.instance.aiConversationQuestions(id);
       if (!mounted || requestId != _aiRequestId) return;
       setState(() {
         _aiMessages
           ..clear()
           ..addAll(messages);
       });
+      unawaited(_markAiRepliesRead(id, messages));
     } catch (error) {
       if (!mounted || requestId != _aiRequestId) return;
       setState(() {
@@ -1875,14 +1981,78 @@ class _StudentHomePageState extends State<StudentHomePage> {
     }
   }
 
+  Future<void> _refreshAiTopics() async {
+    final request = ++_aiTopicsRequestId;
+    final topics = await ItClassApi.instance.aiConversations();
+    if (mounted && request == _aiTopicsRequestId) {
+      setState(() => _apiTopics = topics.list);
+    }
+  }
+
+  Future<void> _refreshAiUnread() async {
+    final request = ++_aiUnreadRequestId;
+    try {
+      final id = await ItClassApi.instance.latestUnreadAiConversation();
+      if (mounted && request == _aiUnreadRequestId) {
+        setState(() => _unreadAiConversationId = id);
+      }
+    } catch (_) {
+      // Keep the previous indicator until it can be refreshed.
+    }
+  }
+
+  Future<void> _refreshAiAfterReply() async {
+    try {
+      await Future.wait([
+        _refreshAiUnread(),
+        if (_section == StudentSection.aiChat) ...[
+          _refreshAiTopics(),
+          _refreshAiMessages(),
+        ],
+      ]);
+    } catch (_) {
+      // The regular navigation refresh can recover a dropped history request.
+    }
+  }
+
+  Future<void> _markAiRepliesRead(
+    int conversationId,
+    List<ChatMessage> messages,
+  ) async {
+    if (_section != StudentSection.aiChat ||
+        _aiConversationId != conversationId) {
+      return;
+    }
+    final replyId = messages
+        .where((message) => message.author == MessageAuthor.teacher)
+        .fold(0, (latest, message) => max(latest, message.id ?? 0));
+    if (replyId <= (_readAiReplyIds[conversationId] ?? 0)) return;
+    _readAiReplyIds[conversationId] = replyId;
+    try {
+      await ItClassApi.instance.readAiTeacherReply(conversationId, replyId);
+      if (mounted) await Future.wait([_refreshAiUnread(), _refreshAiTopics()]);
+    } catch (_) {
+      if (_readAiReplyIds[conversationId] == replyId) {
+        _readAiReplyIds.remove(conversationId);
+      }
+    }
+  }
+
   Future<void> _refreshAiMessages() async {
     final id = _aiConversationId;
     final generation = _aiRequestId;
-    if (id == null || _aiSending || _aiLoading) return;
+    if (id == null ||
+        _aiSending ||
+        _aiLoading ||
+        _deletingAiConversations.contains(id)) {
+      return;
+    }
+    final refresh = ++_aiHistoryRefreshId;
     final messages = await ItClassApi.instance.aiConversationQuestions(id);
     if (!mounted ||
         id != _aiConversationId ||
         generation != _aiRequestId ||
+        refresh != _aiHistoryRefreshId ||
         _aiSending) {
       return;
     }
@@ -1891,6 +2061,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         ..clear()
         ..addAll(messages);
     });
+    unawaited(_markAiRepliesRead(id, messages));
   }
 
   Future<void> _refreshTeacherMessages() async {
@@ -2022,15 +2193,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
         messageId: messageId,
       );
       if (!mounted) return;
-      setState(() {
-        _chatContacts = [
-          for (final contact in _chatContacts)
-            if (contact.conversationId == conversationId)
-              contact.copyWith(unreadCount: 0)
-            else
-              contact,
-        ];
-      });
+      await _refreshTeacherContacts();
     } catch (_) {
       // A failed read receipt must not discard an otherwise readable history.
     }

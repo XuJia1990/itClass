@@ -31,7 +31,8 @@ void main() {
   Map<String, dynamic> question() => {
     'id': 11,
     'conversationId': 9,
-    'studentName': '生徒A',
+    'studentName': 'xu',
+    'studentNickname': 'cheng',
     'questionContent': '配列とは？',
     'status': replies.isEmpty ? 20 : 30,
     'teacherAnswer': replies.isEmpty ? null : replies.last['answer'],
@@ -314,7 +315,7 @@ void main() {
           tester.widget<TextField>(find.byType(TextField)).controller!.text,
           '書きかけの回答',
         );
-        expect(find.text('生徒A の質問'), findsOneWidget);
+        expect(find.text('cheng の質問'), findsOneWidget);
         // Another teacher can answer while this page is open too.
         extraQuestion = false;
         SchoolChatRealtime.instance.receiveFrameForTesting(

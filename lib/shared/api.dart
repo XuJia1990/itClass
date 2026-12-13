@@ -346,9 +346,8 @@ class SchoolExamSummary {
   final int? classroomId;
   final String ownerTeacherName;
 
-  bool get isAvailable {
-    return status == 10;
-  }
+  bool get isAvailable =>
+      status == 10 || (status == 30 && hasUnfinishedAttempt);
 }
 
 class SchoolPracticeQuestionOption {
@@ -1120,6 +1119,29 @@ class ItClassApi {
     return _page(data, _topicFromAiConversationJson);
   }
 
+  Future<void> deleteAiConversation(int id) async {
+    await _send<bool>(
+      'DELETE',
+      '/school/ai-tutor/conversation/delete',
+      query: {'id': '$id'},
+    );
+  }
+
+  Future<int?> latestUnreadAiConversation() async {
+    final data = await _get<dynamic>(
+      '/school/ai-tutor/conversation/unread-teacher-reply',
+    );
+    final id = _asInt(data);
+    return id == null || id <= 0 ? null : id;
+  }
+
+  Future<void> readAiTeacherReply(int conversationId, int replyId) async {
+    await _put<bool>(
+      '/school/ai-tutor/conversation/read-teacher-reply',
+      query: {'id': '$conversationId', 'replyId': '$replyId'},
+    );
+  }
+
   Future<List<ChatMessage>> aiConversationQuestions(int conversationId) async {
     final data = await _get<List<dynamic>>(
       '/school/ai-tutor/conversation/questions',
@@ -1397,6 +1419,22 @@ class ItClassApi {
     return _asInt(data) ?? 0;
   }
 
+  Future<List<Map<String, dynamic>>> teacherExamQuestions(int examId) async {
+    final data = await _get<List<dynamic>>(
+      '/school/exam-teacher/exam/questions',
+      query: {'id': '$examId'},
+    );
+    return data.map(_asMap).toList();
+  }
+
+  Future<void> removeQuestionFromExam(int examId, int paperQuestionId) async {
+    await _send<bool>(
+      'DELETE',
+      '/school/exam-teacher/exam/question',
+      query: {'id': '$examId', 'paperQuestionId': '$paperQuestionId'},
+    );
+  }
+
   Future<int> addQuestionToExam(int examId, ExamQuestion question) async {
     final data = await _post<dynamic>(
       '/school/exam-teacher/exam/add-question',
@@ -1545,6 +1583,10 @@ class ItClassApi {
       switch (method) {
         case 'GET':
           response = await _client.get(uri, headers: headers).timeout(timeout);
+        case 'DELETE':
+          response = await _client
+              .delete(uri, headers: headers, body: encodedBody)
+              .timeout(timeout);
         case 'PUT':
           response = await _client
               .put(uri, headers: headers, body: encodedBody ?? '{}')
@@ -1924,8 +1966,8 @@ TeacherRequest _teacherRequestFromJson(Map<String, dynamic> json) {
     conversationId: _asInt(json['conversationId']),
     classroomId: _asInt(json['classroomId']),
     student: _asString(
-      json['studentName'] ?? json['studentAccountNo'],
-      fallback: 'Student',
+      _chatSenderName(json['studentNickname'], json['studentName']),
+      fallback: _asString(json['studentAccountNo'], fallback: 'Student'),
     ),
     category: _asString(json['classroomName'], fallback: 'AI質問'),
     question: _asString(json['questionContent']),
@@ -2050,6 +2092,7 @@ Topic _topicFromAiConversationJson(Map<String, dynamic> json) {
     ),
     _asString(json['lastAnswerContent'], fallback: ''),
     id: _asInt(json['id']),
+    unreadTeacherReply: json['unreadTeacherReply'] == true,
   );
 }
 
@@ -2064,6 +2107,7 @@ List<ChatMessage> _teacherRepliesFromJson(Map<String, dynamic> json) {
         final data = _asMap(reply);
         return ChatMessage.teacher(
           _asString(data['answer']),
+          id: _asInt(data['id']),
           senderAccountId: _asInt(data['teacherAccountId']),
           senderName: _asString(data['teacherName']).trim(),
         );

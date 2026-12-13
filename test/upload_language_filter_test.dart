@@ -19,6 +19,7 @@ void main() {
   var examTitle = '公開済みのテスト';
   var titleExists = false;
   var legacyExamApi = false;
+  var examQuestions = <Map<String, Object>>[];
   setUp(() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
@@ -28,6 +29,10 @@ void main() {
     examTitle = '公開済みのテスト';
     titleExists = false;
     legacyExamApi = false;
+    examQuestions = [
+      {'id': 71, 'questionTitle': '最初の問題'},
+      {'id': 72, 'questionTitle': '残す問題'},
+    ];
     documents = [
       {'id': 1, 'title': 'JAVA講義資料', 'programmingLanguage': 'JAVA'},
       {'id': 2, 'title': 'PHP講義資料', 'programmingLanguage': 'PHP'},
@@ -112,6 +117,18 @@ void main() {
           ],
           'total': 41,
         };
+      } else if (path.endsWith('/exam-teacher/exam/questions')) {
+        data = examQuestions;
+      } else if (path.endsWith('/exam-teacher/exam/question')) {
+        examQuestions.removeWhere(
+          (question) =>
+              '${question['id']}' ==
+              request.url.queryParameters['paperQuestionId'],
+        );
+        data = true;
+      } else if (path.endsWith('/exam-teacher/exam/delete')) {
+        examStatus = null;
+        data = true;
       } else if (path.endsWith('/exam-teacher/exam/close')) {
         examStatus = 20;
         data = true;
@@ -545,6 +562,54 @@ void main() {
     expect(find.byTooltip('最新の内容を取得して編集'), findsOneWidget);
   });
 
+  testWidgets('removes a selected question from the existing exam', (
+    tester,
+  ) async {
+    examStatus = 10;
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await reveal(tester, find.text('公開済みのテスト'));
+    await tap(tester, find.byTooltip('問題の一覧・削除'));
+    expect(find.text('最初の問題'), findsOneWidget);
+    await tap(tester, find.byTooltip('問題を削除').first);
+    expect(find.text('この問題を削除しますか？'), findsOneWidget);
+    await tap(tester, find.text('削除する'));
+    final request = last('/exam-teacher/exam/question');
+    expect(request.method, 'DELETE');
+    expect(request.url.queryParameters, {'id': '31', 'paperQuestionId': '71'});
+    expect(find.text('最初の問題'), findsNothing);
+    expect(find.text('残す問題'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [1280.0, 390.0]) {
+    testWidgets('owner can delete the whole published exam at $width', (
+      tester,
+    ) async {
+      examStatus = 10;
+      await mount(tester, width);
+      await selectType(tester, 'テスト作成', width);
+      final delete = find.byTooltip('試験を削除');
+      await reveal(tester, delete);
+      expect(find.byTooltip('問題の一覧・削除'), findsOneWidget);
+
+      await tap(tester, delete);
+      expect(find.text('試験を削除しますか？'), findsOneWidget);
+      expect(find.textContaining('「公開済みのテスト」'), findsOneWidget);
+      await tap(tester, find.text('キャンセル'));
+      expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
+
+      await tap(tester, delete);
+      await tap(tester, find.widgetWithText(FilledButton, '試験を削除'));
+      final request = last('/exam-teacher/exam/delete');
+      expect(request.method, 'DELETE');
+      expect(request.url.queryParameters, {'id': '31'});
+      expect(find.text('試験を削除しました。'), findsOneWidget);
+      expect(find.text('公開済みのテスト'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('regenerated questions cannot save under a duplicate test name', (
     tester,
   ) async {
@@ -561,10 +626,34 @@ void main() {
       last('/exam-teacher/exam/title-exists').url.queryParameters['title'],
       'Flutter講義資料1 テスト',
     );
-    expect(find.text('同じテスト名がすでに使われています。'), findsOneWidget);
+    expect(find.text('同じテスト名がすでに使われています。\n「Flutter講義資料1 テスト」'), findsOneWidget);
     expect(save, findsOneWidget);
     expect(requests.where((r) => r.url.path.endsWith('/save')), isEmpty);
   });
+
+  testWidgets(
+    'changing reference material keeps the complete typed test name',
+    (tester) async {
+      const fullTitle = 'Flutter入門 01：講義資料 テスト3回';
+      await mount(tester, 1280);
+      await selectType(tester, 'テスト作成', 1280);
+      await reveal(tester, field('テスト名'));
+      await tester.enterText(field('テスト名'), fullTitle);
+      await tap(tester, lessonPicker());
+      await tap(tester, find.text('Flutter講義資料2').last);
+      await tap(tester, find.text('AIで選択問題を生成'));
+      await tap(tester, find.text('確認済みテストを保存'));
+
+      expect(
+        last('/exam-teacher/exam/title-exists').url.queryParameters['title'],
+        fullTitle,
+      );
+      expect(
+        (jsonDecode(last('/exam-teacher/exam/save').body) as Map)['title'],
+        fullTitle,
+      );
+    },
+  );
 
   testWidgets('older servers still check own test names and save new names', (
     tester,
@@ -581,7 +670,7 @@ void main() {
     final fallback = last('/exam-teacher/exam/page').url.queryParameters;
     expect(fallback['mine'], 'true');
     expect(fallback.containsKey('programmingLanguages'), isFalse);
-    expect(find.text('同じテスト名がすでに使われています。'), findsOneWidget);
+    expect(find.text('同じテスト名がすでに使われています。\n「Flutter講義資料1 テスト」'), findsOneWidget);
     expect(requests.where((r) => r.url.path.endsWith('/save')), isEmpty);
 
     await tester.pump(const Duration(seconds: 5));

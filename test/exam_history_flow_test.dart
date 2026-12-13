@@ -12,6 +12,7 @@ void main() {
   final statuses = <int, int>{};
   var startCalls = 0;
   var pendingGrade = false;
+  var archived = false;
   http.Response ok(Object? data, {int code = 0}) => http.Response(
     jsonEncode({'code': code, 'data': data, 'msg': ''}),
     200,
@@ -44,6 +45,7 @@ void main() {
     statuses.clear();
     startCalls = 0;
     pendingGrade = false;
+    archived = false;
     ItClassSession.current = AuthSession.fromJson({
       'schoolAccountId': 1,
       'schoolAccountType': 2,
@@ -71,7 +73,7 @@ void main() {
                 'id': 1,
                 'title': 'Flutter テスト（第1〜17回）',
                 'programmingLanguage': 'FLUTTER',
-                'status': 10,
+                'status': archived ? 30 : 10,
                 'alwaysAvailable': true,
                 'latestAttemptId': attempts.isEmpty ? null : attempts.length,
                 'latestAttemptStatus': statuses[attempts.length],
@@ -289,4 +291,26 @@ void main() {
       expect(find.text('テスト開始'), findsOneWidget);
     },
   );
+  testWidgets('an archived exam can resume an already-started answer sheet', (
+    t,
+  ) async {
+    await mount(t);
+    await tap(t, find.text('A. 選択肢A1'));
+    await t.pump(const Duration(milliseconds: 450));
+    await t.pumpAndSettle();
+    archived = true;
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(const MaterialApp(home: StudentHomePage()));
+    await t.pumpAndSettle();
+    await tap(t, find.text('テスト').first);
+    await tap(t, find.text('前回の続きから受験'));
+    expect(startCalls, 1);
+    expect(attempts, hasLength(1));
+    expect(attempts[1]?[1], 'A');
+    for (var q = 2; q <= 20; q++) {
+      await tap(t, find.text('A. 選択肢A$q'));
+    }
+    await tap(t, find.text('テストを提出'));
+    expectHistory(t);
+  });
 }

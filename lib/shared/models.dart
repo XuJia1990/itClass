@@ -28,12 +28,14 @@ class ChatMessage {
 
   factory ChatMessage.teacher(
     String text, {
+    int? id,
     int? senderAccountId,
     String senderName = '',
   }) {
     return ChatMessage(
       MessageAuthor.teacher,
       text,
+      id: id,
       senderAccountId: senderAccountId,
       senderName: senderName,
     );
@@ -79,13 +81,21 @@ class ResourceTeacher {
 }
 
 class Topic {
-  const Topic(this.title, this.category, this.question, this.answer, {this.id});
+  const Topic(
+    this.title,
+    this.category,
+    this.question,
+    this.answer, {
+    this.id,
+    this.unreadTeacherReply = false,
+  });
 
   final int? id;
   final String title;
   final String category;
   final String question;
   final String answer;
+  final bool unreadTeacherReply;
 }
 
 class Lesson {

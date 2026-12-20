@@ -460,6 +460,10 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
   );
   Widget _answer(int index) {
     final answer = _answers[index];
+    final title = _examQuestionDisplayTitle(
+      _asString(answer['questionTitle']),
+      _asString(answer['questionContent']),
+    );
     final id = _asInt(answer['id'])!;
     final pending = _scores.containsKey(id);
     final maxScore = double.tryParse('${answer['maxScore']}') ?? 0;
@@ -469,7 +473,7 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '第${index + 1}問 · ${answer['questionTitle'] ?? ''}',
+            '第${index + 1}問 · $title',
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           SelectableText('${answer['questionContent'] ?? ''}'),

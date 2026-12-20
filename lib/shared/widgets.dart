@@ -3401,9 +3401,7 @@ class _LearningUploadWorkspaceState extends State<_LearningUploadWorkspace>
         final question = _draftQuestions[i];
         final id = await ItClassApi.instance.createQuestion(
           ExamQuestion(
-            topic: question.topic.trim().isEmpty
-                ? '$title 第${i + 1}問'
-                : question.topic,
+            topic: question.topic,
             question: question.question,
             options: question.options,
             answerIndex: question.answerIndex,

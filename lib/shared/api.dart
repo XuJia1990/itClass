@@ -1448,9 +1448,7 @@ class ItClassApi {
     'type': question.type ?? questionTypeSingleChoice,
     'difficulty': 1,
     'title': question.topic.trim().isEmpty
-        ? String.fromCharCodes(
-            question.question.trim().split('\n').first.runes.take(80),
-          )
+        ? _examQuestionTitleFromContent(question.question)
         : question.topic,
     'content': question.question,
     'referenceAnswer': _optionKey(question.answerIndex),

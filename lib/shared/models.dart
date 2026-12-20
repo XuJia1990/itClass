@@ -256,6 +256,19 @@ class MemberProfile {
   final String programmingLanguage;
 }
 
+String _examQuestionTitleFromContent(String content) =>
+    String.fromCharCodes(content.trim().split('\n').first.runes.take(80));
+
+// Older manually created questions used the exam name plus a question number.
+String _examQuestionDisplayTitle(String title, String content) {
+  if (title.trim().isEmpty ||
+      RegExp(r'^.+ 第[1-9][0-9]*問$').hasMatch(title.trim())) {
+    final questionTitle = _examQuestionTitleFromContent(content);
+    if (questionTitle.isNotEmpty) return questionTitle;
+  }
+  return title;
+}
+
 class ExamQuestion {
   const ExamQuestion({
     this.paperQuestionId,

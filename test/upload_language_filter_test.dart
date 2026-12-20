@@ -89,6 +89,28 @@ void main() {
         data = titleExists;
       } else if (path.endsWith('/exam-teacher/exam/add-question')) {
         data = 73;
+      } else if (path.endsWith('/exam/start')) {
+        data = {
+          'attemptId': 1,
+          'examId': 31,
+          'examTitle': examTitle,
+          'status': 0,
+          'questions': [
+            for (final question in examQuestions)
+              {
+                'paperQuestionId': question['id'],
+                'questionId': question['id'],
+                'title': question['questionTitle'],
+                'content': question['questionContent'],
+                'type': 1,
+                'score': 10,
+                'options': [
+                  for (final key in ['A', 'B', 'C', 'D'])
+                    {'optionKey': key, 'content': key.toLowerCase()},
+                ],
+              },
+          ],
+        };
       } else if (path.endsWith('/exam-teacher/exam/save') &&
           examStatus != null) {
         final exam = jsonDecode(request.body) as Map<String, dynamic>;
@@ -556,10 +578,52 @@ void main() {
     final request = last('/exam-teacher/exam/add-question');
     expect(request.url.queryParameters['id'], '31');
     final payload = jsonDecode(request.body) as Map;
+    expect(payload['title'], 'コードの出力は？');
     expect(payload['content'], 'コードの出力は？');
     expect((payload['options'] as List).first['content'], '1行目\n2行目');
     expect(find.text('試験に問題を追加しました。'), findsOneWidget);
     expect(find.byTooltip('最新の内容を取得して編集'), findsOneWidget);
+  });
+
+  testWidgets('manual test creation saves the question text as its title', (
+    tester,
+  ) async {
+    const fullTitle = 'Flutter入門 01：講義資料 テスト3回';
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await reveal(tester, field('テスト名'));
+    await tester.enterText(field('テスト名'), fullTitle);
+    await tap(tester, find.text('先生の問題を追加'));
+    await reveal(tester, field('問題文'));
+    await tester.enterText(field('問題文'), 'aaaa');
+    for (var i = 1; i <= 4; i++) {
+      await reveal(tester, field('選択肢 $i'));
+      await tester.enterText(field('選択肢 $i'), '回答 $i');
+    }
+    await tap(tester, find.text('確認済みテストを保存'));
+    final payload = jsonDecode(last('/question/save').body) as Map;
+    expect(payload['title'], 'aaaa');
+    expect(payload['content'], 'aaaa');
+    expect((jsonDecode(last('/exam/save').body) as Map)['title'], fullTitle);
+  });
+
+  testWidgets('teacher trial uses question text for legacy generated titles', (
+    tester,
+  ) async {
+    examStatus = 10;
+    examTitle = 'Flutter入門 01：講義資料 テスト3回';
+    examQuestions = [
+      {'id': 71, 'questionTitle': '$examTitle 第1問', 'questionContent': 'aaaa'},
+      {'id': 72, 'questionTitle': 'bbbb', 'questionContent': 'bbbb'},
+    ];
+    await mount(tester, 1280);
+    await selectType(tester, 'テスト作成', 1280);
+    await reveal(tester, find.text(examTitle));
+    await tap(tester, find.byTooltip('試しに受験'));
+    expect(find.text('第1問 · aaaa'), findsOneWidget);
+    expect(find.text('第2問 · bbbb'), findsOneWidget);
+    expect(find.textContaining('$examTitle 第1問'), findsNothing);
+    expect(find.text('A. a'), findsWidgets);
   });
 
   testWidgets('removes a selected question from the existing exam', (

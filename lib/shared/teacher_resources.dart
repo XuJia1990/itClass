@@ -1286,11 +1286,11 @@ class _TeacherExamQuestionListState extends State<_TeacherExamQuestionList> {
 
   Widget _questionTile(int index, Map<String, dynamic> question) {
     final id = _asInt(question['id']);
-    final title = _asString(
-      question['questionTitle'],
-      fallback: '問題 ${index + 1}',
-    );
     final content = _asString(question['questionContent']).trim();
+    final title = _examQuestionDisplayTitle(
+      _asString(question['questionTitle'], fallback: '問題 ${index + 1}'),
+      content,
+    );
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(title),

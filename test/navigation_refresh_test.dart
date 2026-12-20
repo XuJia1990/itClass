@@ -96,18 +96,27 @@ void main() {
             'welcomeMessage': 'こんにちは',
             'autoAnswerEnabled': true,
           });
-        case 'ai-teacher/question/page':
+        case 'ai-teacher/conversation/page':
           return response(
             page([
               {
                 'id': 1,
-                'conversationId': 1,
                 'studentName': '生徒',
-                'questionContent': '先生への質問$revision',
-                'status': 20,
+                'title': '生徒の会話',
+                'waitingCount': 1,
               },
             ]),
           );
+        case 'ai-teacher/conversation/questions':
+          return response([
+            {
+              'id': 1,
+              'conversationId': 1,
+              'studentName': '生徒',
+              'questionContent': '先生への質問$revision',
+              'status': 20,
+            },
+          ]);
         case 'teacher/list':
         case 'account/student/list-simple':
         case 'practice-question/list':
@@ -184,7 +193,10 @@ void main() {
         await mount(t, teacher: teacher);
         final tabs = teacher
             ? {
-                '学生のAI質問対応': ['ai-teacher/question/page'],
+                '学生のAI質問対応': [
+                  'ai-teacher/conversation/page',
+                  'ai-teacher/conversation/questions',
+                ],
                 '成績確認': ['classroom/my-list', 'exam-teacher/attempt/page'],
                 '学生チャット': ['chat/conversation/page', 'chat/message/page'],
                 '教材管理・テスト作成': [

@@ -1184,37 +1184,41 @@ class ItClassApi {
     return aiAskAnswerFromJson(data);
   }
 
-  Future<ApiPage<TeacherRequest>> teacherAiQuestions({int? classroomId}) async {
-    final result = <TeacherRequest>[];
+  Future<List<TeacherAiConversation>> teacherAiConversations({
+    int? classroomId,
+  }) async {
+    final result = <TeacherAiConversation>[];
     var pageNo = 1;
     while (true) {
       final data = await _get<Map<String, dynamic>>(
-        '/school/ai-teacher/question/page',
+        '/school/ai-teacher/conversation/page',
         query: {
           'pageNo': '$pageNo',
           'pageSize': '100',
           if (classroomId != null) 'classroomId': '$classroomId',
         },
       );
-      final page = _page(data, _teacherRequestFromJson);
-      final existingIds = result.map((item) => item.questionId).toSet();
+      final page = _page(data, _teacherAiConversationFromJson);
+      final existingIds = result.map((item) => item.id).toSet();
       final additions = page.list
-          .where((item) => !existingIds.contains(item.questionId))
+          .where((item) => item.id > 0 && existingIds.add(item.id))
           .toList();
       result.addAll(additions);
       if (additions.isEmpty || pageNo * 100 >= page.total) {
-        return ApiPage(list: result, total: page.total);
+        return result;
       }
       pageNo++;
     }
   }
 
-  Future<TeacherRequest> teacherAiQuestion(int questionId) async {
-    final data = await _get<Map<String, dynamic>>(
-      '/school/ai-teacher/question/get',
-      query: {'id': '$questionId'},
+  Future<List<TeacherRequest>> teacherAiConversationQuestions(
+    int conversationId,
+  ) async {
+    final data = await _get<List<dynamic>>(
+      '/school/ai-teacher/conversation/questions',
+      query: {'conversationId': '$conversationId'},
     );
-    return _teacherRequestFromJson(data);
+    return data.map((item) => _teacherRequestFromJson(_asMap(item))).toList();
   }
 
   Future<void> replyAiQuestion({
@@ -1956,6 +1960,24 @@ ExamQuestion _generatedExamQuestionFromJson(Map<String, dynamic> json) {
   );
 }
 
+TeacherAiConversation _teacherAiConversationFromJson(
+  Map<String, dynamic> json,
+) {
+  return TeacherAiConversation(
+    id: _asInt(json['id']) ?? 0,
+    title: _asString(json['title'], fallback: 'AI会話'),
+    student: _asString(
+      _chatSenderName(json['studentNickname'], json['studentName']),
+      fallback: _asString(json['studentAccountNo'], fallback: '学生'),
+    ),
+    studentNickname: _asString(json['studentNickname']).trim(),
+    studentAccountId: _asInt(json['studentAccountId']),
+    studentAccountNo: _asString(json['studentAccountNo']),
+    waitingCount: _asInt(json['waitingCount']) ?? 0,
+    lastMessageTime: _asDateTime(json['lastMessageTime'] ?? json['createTime']),
+  );
+}
+
 TeacherRequest _teacherRequestFromJson(Map<String, dynamic> json) {
   final teacherAnswer = _asString(json['teacherAnswer']);
   final replies = _teacherRepliesFromJson(json);
@@ -1969,8 +1991,13 @@ TeacherRequest _teacherRequestFromJson(Map<String, dynamic> json) {
     ),
     category: _asString(json['classroomName'], fallback: 'AI質問'),
     question: _asString(json['questionContent']),
-    aiAnswer: _asString(json['aiAnswer'], fallback: 'AI回答なし'),
-    answered: replies.isNotEmpty,
+    aiAnswer: _asString(
+      json['aiAnswer'],
+      fallback: _asInt(json['status']) == 10
+          ? _asString(json['effectiveAnswer'])
+          : '',
+    ),
+    waitingForTeacher: _asInt(json['status']) == 20,
     teacherAnswer: teacherAnswer.isEmpty ? null : teacherAnswer,
     teacherReplies: replies,
   );
@@ -2004,6 +2031,7 @@ StudentProfile _studentProfileFromAccountJson(Map<String, dynamic> json) {
     '学生アカウント',
     accountId: _asInt(json['id']),
     accountNo: _asString(json['accountNo']),
+    nickname: _asString(json['nickname']).trim(),
     email: _asString(json['email'] ?? json['username'] ?? json['accountNo']),
     phone: _asString(json['mobile']),
   );

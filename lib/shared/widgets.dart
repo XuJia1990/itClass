@@ -704,14 +704,19 @@ class _ChatWorkspace extends StatelessWidget {
 
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
+    super.key,
     required this.message,
     this.viewer = MessageAuthor.student,
     this.peerName = '',
+    this.footer,
+    this.highlighted = false,
   });
 
   final ChatMessage message;
   final MessageAuthor viewer;
   final String peerName;
+  final Widget? footer;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -733,6 +738,7 @@ class _MessageBubble extends StatelessWidget {
         : isTeacher
         ? '先生'
         : '学生';
+    final messageText = Text(message.text, style: const TextStyle(height: 1.5));
     final bubble = Container(
       constraints: const BoxConstraints(maxWidth: 680),
       padding: const EdgeInsets.all(14),
@@ -743,9 +749,17 @@ class _MessageBubble extends StatelessWidget {
             ? _AppPalette.washBlue
             : Colors.white,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _AppPalette.line),
+        border: Border.all(
+          color: highlighted ? _AppPalette.teal : _AppPalette.line,
+        ),
       ),
-      child: Text(message.text, style: const TextStyle(height: 1.5)),
+      child: footer == null
+          ? messageText
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [messageText, const SizedBox(height: 6), footer!],
+            ),
     );
 
     if (isOwn) {
@@ -2581,80 +2595,176 @@ class _InlineNotice extends StatelessWidget {
   }
 }
 
-class _TeacherRequestWorkspace extends StatelessWidget {
-  const _TeacherRequestWorkspace({
-    required this.request,
+class _TeacherAiConversationWorkspace extends StatelessWidget {
+  const _TeacherAiConversationWorkspace({
+    required this.conversation,
+    required this.student,
+    required this.questions,
+    required this.selectedQuestion,
+    required this.loading,
+    required this.error,
     required this.controller,
+    required this.sending,
+    required this.onSelectQuestion,
+    required this.onReload,
     required this.onSubmit,
-    this.sending = false,
   });
 
-  final TeacherRequest request;
-  final bool sending;
+  final TeacherAiConversation conversation;
+  final String student;
+  final List<TeacherRequest> questions;
+  final TeacherRequest? selectedQuestion;
+  final bool loading;
+  final String? error;
   final TextEditingController controller;
+  final bool sending;
+  final ValueChanged<int> onSelectQuestion;
+  final VoidCallback onReload;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
-    return _ChatHistoryView(
-      historyKey: request.questionId,
-      latestRevision: _latestChatRevision(request.teacherReplies),
+    return Column(
       children: [
-        _SectionHeader(
-          icon: Icons.support_agent_rounded,
-          title: '学生のAI質問対応',
-          subtitle: '学生が AI に送った質問と AI の初期回答です。必要に応じて先生が追加回答します。',
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${request.student} の質問',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                Text(request.question),
-                const SizedBox(height: 12),
-                Text(
-                  'AI の初期回答：${request.aiAnswer}',
-                  style: const TextStyle(color: _AppPalette.muted),
-                ),
-                if (request.teacherReplies.isNotEmpty) ...[
-                  const Divider(height: 26),
-                  const Text('先生の回答履歴'),
-                  const SizedBox(height: 8),
-                  for (final answer in request.teacherReplies)
-                    _MessageBubble(
-                      message: answer,
-                      viewer: MessageAuthor.teacher,
-                    ),
-                ],
-              ],
+        Expanded(
+          child: _ChatHistoryView(
+            historyKey: conversation.id,
+            latestRevision: (
+              questions.lastOrNull?.questionId,
+              questions.length,
+              questions.fold(
+                0,
+                (total, question) => total + question.teacherReplies.length,
+              ),
             ),
+            children: [
+              _SectionHeader(
+                icon: Icons.forum_rounded,
+                title: '学生のAI質問対応',
+                subtitle: '$student · ${conversation.title}',
+              ),
+              const SizedBox(height: 16),
+              if (loading) const LinearProgressIndicator(),
+              if (error != null) ...[
+                _InlineNotice(
+                  tone: _NoticeTone.warning,
+                  title: '会話を読み込めませんでした',
+                  message: error!,
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: loading || sending ? null : onReload,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('再読み込み'),
+                  ),
+                ),
+              ],
+              if (!loading && error == null && questions.isEmpty)
+                const Center(child: Text('会話履歴はありません。')),
+              for (final question in questions) ...[
+                _MessageBubble(
+                  key: ValueKey('teacher-ai-question-${question.questionId}'),
+                  message: ChatMessage.student(question.question),
+                  viewer: MessageAuthor.teacher,
+                  peerName: student,
+                  highlighted:
+                      question.questionId != null &&
+                      question.questionId == selectedQuestion?.questionId,
+                  footer: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (question.waitingForTeacher) ...[
+                        const _NotificationDot(label: 'この質問は先生未回答'),
+                        const Text(
+                          '先生未回答',
+                          style: TextStyle(
+                            color: Color(0xFFC2410C),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                      TextButton.icon(
+                        onPressed: sending || question.questionId == null
+                            ? null
+                            : () => onSelectQuestion(question.questionId!),
+                        icon: Icon(
+                          question.questionId == selectedQuestion?.questionId
+                              ? Icons.check_circle_outline
+                              : Icons.reply,
+                          size: 16,
+                        ),
+                        label: Text(
+                          question.questionId == selectedQuestion?.questionId
+                              ? '回答対象'
+                              : 'この質問に回答',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (question.aiAnswer.isNotEmpty || question.waitingForTeacher)
+                  _MessageBubble(
+                    message: ChatMessage.ai(
+                      question.aiAnswer.isEmpty
+                          ? aiAnswerPendingTeacherMessage
+                          : question.aiAnswer,
+                    ),
+                    viewer: MessageAuthor.teacher,
+                  ),
+                for (final reply in question.teacherReplies)
+                  _MessageBubble(message: reply, viewer: MessageAuthor.teacher),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: controller,
-          minLines: 5,
-          maxLines: 8,
-          decoration: InputDecoration(
-            hintText: '学生への回答を入力してください。',
-            filled: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: _AppPalette.line)),
           ),
-        ),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: sending ? null : onSubmit,
-            icon: const Icon(Icons.send_rounded),
-            label: Text(sending ? '送信中…' : '学生へ回答'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                selectedQuestion == null
+                    ? '回答する質問を選択してください。'
+                    : '回答先：${selectedQuestion!.question}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: _AppPalette.muted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      enabled: !sending && selectedQuestion != null,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: '学生への回答を入力してください。',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: sending || selectedQuestion == null
+                        ? null
+                        : onSubmit,
+                    icon: const Icon(Icons.send_rounded),
+                    label: Text(sending ? '送信中…' : '学生へ回答'),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ],

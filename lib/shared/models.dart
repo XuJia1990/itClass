@@ -363,6 +363,42 @@ class CodeAssignment {
   final List<String> expectedKeywords;
 }
 
+class TeacherAiConversation {
+  const TeacherAiConversation({
+    required this.id,
+    required this.title,
+    required this.student,
+    this.studentNickname = '',
+    this.studentAccountId,
+    this.studentAccountNo = '',
+    this.waitingCount = 0,
+    this.lastMessageTime,
+  });
+
+  final int id;
+  final String title;
+  final String student;
+  final String studentNickname;
+  final int? studentAccountId;
+  final String studentAccountNo;
+  final int waitingCount;
+  final DateTime? lastMessageTime;
+
+  TeacherAiConversation copyWith({
+    int? waitingCount,
+    DateTime? lastMessageTime,
+  }) => TeacherAiConversation(
+    id: id,
+    title: title,
+    student: student,
+    studentNickname: studentNickname,
+    studentAccountId: studentAccountId,
+    studentAccountNo: studentAccountNo,
+    waitingCount: waitingCount ?? this.waitingCount,
+    lastMessageTime: lastMessageTime ?? this.lastMessageTime,
+  );
+}
+
 class TeacherRequest {
   const TeacherRequest({
     this.questionId,
@@ -372,7 +408,7 @@ class TeacherRequest {
     required this.category,
     required this.question,
     required this.aiAnswer,
-    this.answered = false,
+    this.waitingForTeacher = false,
     this.teacherAnswer,
     this.teacherReplies = const [],
   });
@@ -384,12 +420,12 @@ class TeacherRequest {
   final String category;
   final String question;
   final String aiAnswer;
-  final bool answered;
+  final bool waitingForTeacher;
   final String? teacherAnswer;
   final List<ChatMessage> teacherReplies;
 
   TeacherRequest copyWith({
-    bool? answered,
+    bool? waitingForTeacher,
     String? teacherAnswer,
     List<ChatMessage>? teacherReplies,
   }) {
@@ -401,7 +437,7 @@ class TeacherRequest {
       category: category,
       question: question,
       aiAnswer: aiAnswer,
-      answered: answered ?? this.answered,
+      waitingForTeacher: waitingForTeacher ?? this.waitingForTeacher,
       teacherAnswer: teacherAnswer ?? this.teacherAnswer,
       teacherReplies: teacherReplies ?? this.teacherReplies,
     );
@@ -422,6 +458,7 @@ class StudentProfile {
     this.resourceType,
     this.resourceId,
     this.resourceName = '',
+    this.nickname = '',
     required this.email,
     required this.phone,
   });
@@ -436,6 +473,7 @@ class StudentProfile {
   final int? resourceId;
   final String resourceName;
   final String name;
+  final String nickname;
   final String status;
   final String lastQuestion;
   final String email;
@@ -460,6 +498,7 @@ class StudentProfile {
       resourceType: resourceType,
       resourceId: resourceId,
       resourceName: resourceName,
+      nickname: nickname,
       email: email,
       phone: phone,
     );

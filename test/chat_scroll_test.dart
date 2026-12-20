@@ -108,7 +108,7 @@ void main() {
           return ok([]);
         case 'course-document/page':
         case 'exam/page':
-        case 'ai-teacher/question/page':
+        case 'ai-teacher/conversation/page':
         case 'exam-teacher/attempt/page':
           return ok(page([]));
         default:

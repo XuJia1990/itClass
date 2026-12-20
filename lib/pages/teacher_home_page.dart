@@ -9,7 +9,8 @@ class TeacherHomePage extends StatefulWidget {
 
 class _TeacherHomePageState extends State<TeacherHomePage> {
   TeacherSection _section = TeacherSection.pendingAi;
-  int _selectedRequest = 0;
+  int? _selectedAiConversationId;
+  int? _selectedQuestionId;
   int _selectedStudent = 0;
   UploadMaterialType _uploadType = UploadMaterialType.video;
   ProfileSettingSection _settingSection = ProfileSettingSection.profile;
@@ -30,21 +31,71 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
   bool _questionsLoading = false;
   bool _questionsReloadQueued = false;
   String? _aiQuestionsError;
+  String? _aiHistoryError;
+  bool _aiHistoryLoading = false;
+  int _aiHistoryGeneration = 0;
   int _questionWriteVersion = 0;
 
+  final List<TeacherAiConversation> _aiConversations = [];
   final List<TeacherRequest> _requests = [];
+  final Map<int, String> _replyDrafts = {};
 
   List<StudentProfile> get _teacherStudents => _studentsFromApi;
-  int? get _selectedQuestionId =>
-      _requests.isEmpty ? null : _requests[_selectedRequest].questionId;
+  TeacherAiConversation? get _selectedAiConversation => _aiConversations
+      .where((item) => item.id == _selectedAiConversationId)
+      .firstOrNull;
+  TeacherRequest? get _selectedRequest => _requests
+      .where((item) => item.questionId == _selectedQuestionId)
+      .firstOrNull;
 
-  void _sortRequests(int? selectedId) {
-    _requests.sort((a, b) {
-      if (a.answered != b.answered) return a.answered ? 1 : -1;
-      return (b.questionId ?? 0).compareTo(a.questionId ?? 0);
+  void _sortAiConversations() {
+    _aiConversations.sort((a, b) {
+      if ((a.waitingCount > 0) != (b.waitingCount > 0)) {
+        return a.waitingCount > 0 ? -1 : 1;
+      }
+      final latest = (b.lastMessageTime?.millisecondsSinceEpoch ?? 0).compareTo(
+        a.lastMessageTime?.millisecondsSinceEpoch ?? 0,
+      );
+      return latest == 0 ? b.id.compareTo(a.id) : latest;
     });
-    final index = _requests.indexWhere((item) => item.questionId == selectedId);
-    _selectedRequest = index < 0 ? 0 : index;
+  }
+
+  String _aiStudentName(TeacherAiConversation conversation) {
+    if (conversation.studentNickname.isNotEmpty) {
+      return conversation.studentNickname;
+    }
+    if (conversation.studentAccountId == null) return conversation.student;
+    final nickname = _allStudentsFromApi
+        .where((student) => student.accountId == conversation.studentAccountId)
+        .firstOrNull
+        ?.nickname;
+    return nickname == null || nickname.isEmpty
+        ? conversation.student
+        : nickname;
+  }
+
+  void _setReplyTarget(int? id) {
+    if (_selectedQuestionId == id) return;
+    final previous = _selectedQuestionId;
+    if (previous != null) _replyDrafts[previous] = _replyInput.text;
+    _selectedQuestionId = id;
+    _replyInput.text = _replyDrafts[id] ?? '';
+  }
+
+  void _setAiConversation(int? id) {
+    if (_selectedAiConversationId == id) return;
+    _selectedAiConversationId = id;
+    _setReplyTarget(null);
+    _requests.clear();
+    _aiHistoryError = null;
+    _aiHistoryLoading = false;
+    _aiHistoryGeneration++;
+  }
+
+  Future<void> _selectAiConversation(int id) async {
+    if (_replySending) return;
+    setState(() => _setAiConversation(id));
+    await _loadAiHistory(id);
   }
 
   @override
@@ -77,7 +128,9 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
       activeIndex: TeacherSection.values.indexOf(_section),
       items: _teacherMenu,
       notificationIndices: {
-        if (_requests.any((request) => !request.answered))
+        if (_aiConversations.any(
+          (conversation) => conversation.waitingCount > 0,
+        ))
           TeacherSection.pendingAi.index,
         if (_teacherStudents.any((student) => student.unreadCount > 0))
           TeacherSection.studentMessages.index,
@@ -118,9 +171,20 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     switch (_section) {
       case TeacherSection.pendingAi:
         return _HistoryPanel(
-          title: '学生のAI質問',
-          actionLabel: '${_requests.where((e) => !e.answered).length}件未対応',
+          title: '学生のAI会話',
+          actionLabel:
+              '${_aiConversations.fold(0, (sum, item) => sum + item.waitingCount)}件未対応',
           children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _questionsLoading || _replySending
+                    ? null
+                    : _reloadAiQuestions,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('会話一覧を更新'),
+              ),
+            ),
             if (_aiQuestionsError != null)
               Text(
                 _aiQuestionsError!,
@@ -134,22 +198,26 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
                   style: const TextStyle(color: _AppPalette.coral),
                 ),
               ),
-            if (_requests.isEmpty)
+            if (_aiConversations.isEmpty)
               const _InlineNotice(
                 tone: _NoticeTone.warning,
-                title: '未回答の質問はありません',
-                message: '学生からの質問はここに表示されます。',
+                title: 'AI会話はありません',
+                message: '学生のAI会話がここに表示されます。',
               ),
-            for (var i = 0; i < _requests.length; i++)
+            for (final conversation in _aiConversations)
               _CompactListCard(
-                selected: _selectedRequest == i,
-                title: _requests[i].student,
-                subtitle: _requests[i].category,
-                detail: _requests[i].question,
-                badge: _requests[i].answered ? '先生回答済み' : '先生未回答',
-                showNotificationDot: !_requests[i].answered,
+                selected: _selectedAiConversationId == conversation.id,
+                title: conversation.title,
+                subtitle: [
+                  _aiStudentName(conversation),
+                  conversation.studentAccountNo,
+                ].where((value) => value.isNotEmpty).join(' · '),
+                detail: conversation.waitingCount > 0
+                    ? '${conversation.waitingCount}件未回答'
+                    : 'AI会話',
+                showNotificationDot: conversation.waitingCount > 0,
                 notificationLabel: '先生未回答の質問あり',
-                onTap: () => setState(() => _selectedRequest = i),
+                onTap: () => unawaited(_selectAiConversation(conversation.id)),
               ),
           ],
         );
@@ -251,22 +319,30 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
   Widget _teacherContent() {
     switch (_section) {
       case TeacherSection.pendingAi:
-        if (_loading && _requests.isEmpty) {
+        final conversation = _selectedAiConversation;
+        if (_loading && conversation == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (_requests.isEmpty) {
+        if (conversation == null) {
           return const Center(
             child: _InlineNotice(
               tone: _NoticeTone.warning,
-              title: '未回答データがありません',
-              message: '学生が AI に質問した履歴のうち、先生が未回答の質問がここに表示されます。',
+              title: 'AI会話がありません',
+              message: '学生のAI会話を選択すると、質問と回答の履歴を確認できます。',
             ),
           );
         }
-        return _TeacherRequestWorkspace(
-          request: _requests[_selectedRequest.clamp(0, _requests.length - 1)],
+        return _TeacherAiConversationWorkspace(
+          conversation: conversation,
+          student: _aiStudentName(conversation),
+          questions: _requests,
+          selectedQuestion: _selectedRequest,
+          loading: _aiHistoryLoading,
+          error: _aiHistoryError,
           controller: _replyInput,
           sending: _replySending,
+          onSelectQuestion: (id) => setState(() => _setReplyTarget(id)),
+          onReload: () => unawaited(_loadAiHistory(conversation.id)),
           onSubmit: () => unawaited(_answerRequest()),
         );
       case TeacherSection.codeScoring:
@@ -335,29 +411,93 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     }
   }
 
+  void _updateAiConversationCount(int id, {DateTime? lastMessageTime}) {
+    final index = _aiConversations.indexWhere((item) => item.id == id);
+    if (index < 0) return;
+    _aiConversations[index] = _aiConversations[index].copyWith(
+      waitingCount: _requests.where((item) => item.waitingForTeacher).length,
+      lastMessageTime: lastMessageTime,
+    );
+    _sortAiConversations();
+  }
+
+  Future<void> _loadAiHistory(int conversationId) async {
+    if (_replySending) {
+      _questionsReloadQueued = true;
+      return;
+    }
+    final generation = ++_aiHistoryGeneration;
+    final writeVersion = _questionWriteVersion;
+    setState(() {
+      _aiHistoryLoading = true;
+      _aiHistoryError = null;
+    });
+    try {
+      final history = await ItClassApi.instance.teacherAiConversationQuestions(
+        conversationId,
+      );
+      if (!mounted ||
+          generation != _aiHistoryGeneration ||
+          _selectedAiConversationId != conversationId) {
+        return;
+      }
+      if (_replySending || writeVersion != _questionWriteVersion) {
+        _questionsReloadQueued = true;
+        return;
+      }
+      setState(() {
+        _requests
+          ..clear()
+          ..addAll(history);
+        if (!_requests.any((item) => item.questionId == _selectedQuestionId)) {
+          final next =
+              _requests.where((item) => item.waitingForTeacher).firstOrNull ??
+              _requests.lastOrNull;
+          _setReplyTarget(next?.questionId);
+        }
+        _updateAiConversationCount(conversationId);
+      });
+    } catch (error) {
+      if (mounted && generation == _aiHistoryGeneration) {
+        setState(
+          () => _aiHistoryError = '会話履歴を更新できませんでした：${userFacingError(error)}',
+        );
+      }
+    } finally {
+      if (mounted && generation == _aiHistoryGeneration) {
+        setState(() => _aiHistoryLoading = false);
+      }
+    }
+  }
+
   Future<void> _answerRequest() async {
     final text = _replyInput.text.trim();
-    if (text.isEmpty || _replySending || _requests.isEmpty) return;
-    final request = _requests[_selectedRequest];
+    final request = _selectedRequest;
+    final conversationId = _selectedAiConversationId;
+    if (text.isEmpty ||
+        _replySending ||
+        request?.questionId == null ||
+        conversationId == null) {
+      return;
+    }
+    final questionId = request!.questionId!;
+    var saved = false;
     setState(() => _replySending = true);
     try {
-      if (request.questionId == null) {
-        throw const ApiException('質問を選択してください。');
-      }
       await ItClassApi.instance.replyAiQuestion(
-        questionId: request.questionId!,
+        questionId: questionId,
         answer: text,
       );
       if (!mounted) return;
+      saved = true;
       _questionWriteVersion++;
       setState(() {
-        final selectedId = _selectedQuestionId;
         final index = _requests.indexWhere(
-          (item) => item.questionId == request.questionId,
+          (item) => item.questionId == questionId,
         );
         if (index >= 0) {
           _requests[index] = _requests[index].copyWith(
-            answered: true,
+            waitingForTeacher: false,
             teacherAnswer: text,
             teacherReplies: [
               ..._requests[index].teacherReplies,
@@ -368,55 +508,45 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
               ),
             ],
           );
-        }
-        if (selectedId == request.questionId &&
-            _replyInput.text.trim() == text) {
-          _replyInput.clear();
-        }
-        _sortRequests(selectedId);
-      });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('学生への回答を保存しました。')));
-      // Refresh after a successful write without resending it if the read fails.
-      try {
-        final updated = await ItClassApi.instance.teacherAiQuestion(
-          request.questionId!,
-        );
-        if (!mounted) return;
-        final index = _requests.indexWhere(
-          (item) => item.questionId == request.questionId,
-        );
-        if (index >= 0) {
-          setState(() {
-            final selectedId = _selectedQuestionId;
-            _requests[index] = updated;
-            _sortRequests(selectedId);
-          });
-        }
-      } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '回答は保存されました。履歴の更新に失敗しました：${userFacingError(error)}',
-              ),
-            ),
+          _updateAiConversationCount(
+            conversationId,
+            lastMessageTime: DateTime.now(),
           );
         }
-      }
+        if (_selectedQuestionId == questionId &&
+            _replyInput.text.trim() == text) {
+          _replyInput.clear();
+          _replyDrafts.remove(questionId);
+        }
+      });
+      _showAiReplyNotice('学生への回答を保存しました。');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('回答を保存できませんでした：${userFacingError(error)}')),
-      );
+      _showAiReplyNotice('回答を保存できませんでした：${userFacingError(error)}');
     } finally {
-      if (mounted) {
-        setState(() => _replySending = false);
-        if (_questionsReloadQueued) unawaited(_reloadAiQuestions());
+      if (mounted) setState(() => _replySending = false);
+    }
+    if (!mounted) return;
+    if (saved || _questionsReloadQueued) {
+      await _reloadAiQuestions();
+      if (saved &&
+          mounted &&
+          (_aiQuestionsError != null || _aiHistoryError != null)) {
+        _showAiReplyNotice('回答は保存されました。履歴の更新に失敗しました。');
       }
     }
+  }
+
+  void _showAiReplyNotice(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 150),
+        ),
+      );
   }
 
   Future<void> _reloadAiQuestions() async {
@@ -431,23 +561,27 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     });
     try {
       final writeVersion = _questionWriteVersion;
-      final page = await ItClassApi.instance.teacherAiQuestions();
+      final conversations = await ItClassApi.instance.teacherAiConversations();
       if (!mounted) return;
       if (_replySending || writeVersion != _questionWriteVersion) {
         _questionsReloadQueued = true;
         return;
       }
-      final selectedId = _selectedQuestionId;
       setState(() {
-        _requests
+        _aiConversations
           ..clear()
-          ..addAll(page.list);
-        _sortRequests(selectedId);
+          ..addAll(conversations);
+        _sortAiConversations();
+        if (_selectedAiConversation == null) {
+          _setAiConversation(_aiConversations.firstOrNull?.id);
+        }
       });
+      final conversationId = _selectedAiConversationId;
+      if (conversationId != null) await _loadAiHistory(conversationId);
     } catch (error) {
       if (mounted) {
         setState(
-          () => _aiQuestionsError = 'AI質問を更新できませんでした：${userFacingError(error)}',
+          () => _aiQuestionsError = 'AI会話を更新できませんでした：${userFacingError(error)}',
         );
       }
     } finally {

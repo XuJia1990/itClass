@@ -61,7 +61,7 @@ void main() {
         case '/app-api/school/code-scoring/assignment/list':
           if (request.url.path.endsWith('/page')) return ok(page([]));
           return ok([]);
-        case '/app-api/school/ai-teacher/question/page':
+        case '/app-api/school/ai-teacher/conversation/page':
         case '/app-api/school/ai-tutor/conversation/page':
         case '/app-api/school/chat/conversation/page':
           return ok(page([]));

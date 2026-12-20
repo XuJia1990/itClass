@@ -601,7 +601,7 @@ void main() {
             ]);
           case '/app-api/school/account/student/list-simple':
             return _envelope([]);
-          case '/app-api/school/ai-teacher/question/page':
+          case '/app-api/school/ai-teacher/conversation/page':
           case '/app-api/school/chat/conversation/page':
           case '/app-api/school/exam-teacher/attempt/page':
             return _envelope(_page([]));

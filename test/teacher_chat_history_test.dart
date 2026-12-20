@@ -26,27 +26,80 @@ void main() {
   var failReply = false;
   var extraQuestion = false;
   var includeAnsweredQuestions = false;
+  var otherPendingConversation = false;
+  var newAiContext = false;
   Completer<http.Response>? pendingReply;
   Completer<http.Response>? pendingHistory;
-  Map<String, dynamic> question() => {
-    'id': 11,
-    'conversationId': 9,
-    'studentName': 'xu',
-    'studentNickname': 'cheng',
-    'questionContent': '配列とは？',
-    'status': replies.isEmpty ? 20 : 30,
-    'teacherAnswer': replies.isEmpty ? null : replies.last['answer'],
-    'teacherReplies': List.of(replies),
-  };
+  Map<String, dynamic> question({
+    int id = 11,
+    int conversation = 9,
+    String content = '配列とは？',
+  }) {
+    final answers = replies
+        .where((reply) => (reply['questionId'] ?? 11) == id)
+        .toList();
+    return {
+      'id': id,
+      'conversationId': conversation,
+      'studentAccountId': 5,
+      'studentName': 'xu',
+      'studentNickname': 'cheng',
+      'questionContent': content,
+      'status': answers.isEmpty ? 20 : 30,
+      'teacherAnswer': answers.lastOrNull?['answer'],
+      'teacherReplies': answers,
+    };
+  }
+
   Map<String, dynamic> answeredQuestion(int id) => {
-    ...question(),
-    'id': id,
-    'questionContent': '回答済みの質問$id',
+    ...question(id: id, conversation: id, content: '回答済みの質問$id'),
     'status': 30,
     'teacherAnswer': '既存の回答',
     'teacherReplies': [
       {'id': id, 'answer': '既存の回答'},
     ],
+  };
+  List<Map<String, dynamic>> history(int id) => switch (id) {
+    9 => [
+      {
+        ...question(id: 8, content: '最初のAI質問'),
+        'status': 10,
+        'aiAnswer': 'AIの回答',
+      },
+      question(),
+      if (extraQuestion) question(id: 12, content: '新しく届いた質問'),
+      if (newAiContext)
+        {
+          ...question(id: 15, content: '新しいAI質問'),
+          'status': 10,
+          'aiAnswer': '新しいAI回答',
+        },
+    ],
+    14 => [question(id: 14, conversation: 14, content: '別の質問')],
+    _ => [answeredQuestion(id)],
+  };
+  Map<String, dynamic> conversation(int id) => {
+    'id': id,
+    'studentAccountId': 5,
+    'studentAccountNo': 'TWS2026011',
+    'studentName': 'xu',
+    'studentNickname': 'cheng',
+    'title': switch (id) {
+      9 => '配列の会話',
+      14 => '別の会話',
+      _ => '回答済みの会話$id',
+    },
+    'waitingCount': history(
+      id,
+    ).where((question) => question['status'] == 20).length,
+    'lastMessageTime':
+        history(id).any(
+          (question) =>
+              (question['teacherReplies'] as List).isNotEmpty &&
+              replies.any((reply) => reply['questionId'] == question['id']),
+        )
+        ? 100000
+        : id * 1000,
   };
   Map<String, dynamic> message(int id, {int conversation = 1}) => {
     'id': id,
@@ -68,6 +121,8 @@ void main() {
     failReply = false;
     extraQuestion = false;
     includeAnsweredQuestions = false;
+    otherPendingConversation = false;
+    newAiContext = false;
     pendingReply = null;
     pendingHistory = null;
     ItClassSession.current = AuthSession.fromJson({
@@ -90,36 +145,25 @@ void main() {
           ]);
         case '/app-api/school/exam-teacher/attempt/page':
           return envelope({'list': [], 'total': 0});
-        case '/app-api/school/ai-teacher/question/page':
-          return envelope({
-            'list': [
-              if (includeAnsweredQuestions) answeredQuestion(13),
-              if (extraQuestion)
-                {
-                  ...question(),
-                  'id': 12,
-                  'questionContent': '新しく届いた質問',
-                  'teacherReplies': [],
-                  'teacherAnswer': null,
-                },
-              question(),
-              if (includeAnsweredQuestions) answeredQuestion(10),
-            ],
-            'total':
-                1 +
-                (extraQuestion ? 1 : 0) +
-                (includeAnsweredQuestions ? 2 : 0),
-          });
-        case '/app-api/school/ai-teacher/question/get':
-          return envelope(
-            failReplyRefresh ? null : question(),
-            code: failReplyRefresh ? 500 : 0,
-          );
+        case '/app-api/school/ai-teacher/conversation/page':
+          final rows = [
+            if (includeAnsweredQuestions) conversation(13),
+            conversation(9),
+            if (otherPendingConversation) conversation(14),
+            if (includeAnsweredQuestions) conversation(10),
+          ];
+          return envelope({'list': rows, 'total': rows.length});
+        case '/app-api/school/ai-teacher/conversation/questions':
+          final id = int.parse(request.url.queryParameters['conversationId']!);
+          final failed = failReplyRefresh && replies.isNotEmpty;
+          return envelope(failed ? null : history(id), code: failed ? 500 : 0);
         case '/app-api/school/ai-teacher/question/reply':
           if (failReply) return envelope(null, code: 500);
+          final body = jsonDecode(request.body);
           replies.add({
             'id': replies.length + 1,
-            'answer': jsonDecode(request.body)['answer'],
+            'questionId': body['questionId'],
+            'answer': body['answer'],
           });
           return pendingReply == null ? envelope(true) : pendingReply!.future;
         case '/app-api/school/chat/conversation/page':
@@ -225,56 +269,85 @@ void main() {
   });
 
   testWidgets(
-    'AI questions show unanswered first, newest first in each group',
+    'AI conversations show unanswered first and sort each group by latest activity',
     (tester) async {
-      extraQuestion = true;
+      otherPendingConversation = true;
       includeAnsweredQuestions = true;
       await mount(tester);
 
-      void expectOrder(List<String> questions) {
-        final positions = questions.map((question) {
-          return tester.getTopLeft(find.text(question).first).dy;
-        }).toList();
+      void expectOrder(List<String> titles) {
+        final positions = titles
+            .map((title) => tester.getTopLeft(find.text(title).first).dy)
+            .toList();
         expect(positions, orderedEquals([...positions]..sort()));
       }
 
-      expectOrder(['新しく届いた質問', '配列とは？', '回答済みの質問13', '回答済みの質問10']);
-      await tester.tap(find.text('配列とは？').first);
+      expectOrder(['別の会話', '配列の会話', '回答済みの会話13', '回答済みの会話10']);
+      await tester.tap(find.text('配列の会話'));
       await tester.pumpAndSettle();
+      expect(find.text('配列とは？'), findsOneWidget);
+      expect(find.text('別の質問'), findsNothing);
       await tester.enterText(find.byType(TextField), '移動後も表示される回答');
       await tester.tap(find.text('学生へ回答'));
       await tester.pumpAndSettle();
-
-      expectOrder(['新しく届いた質問', '回答済みの質問13', '配列とは？', '回答済みの質問10']);
+      expectOrder(['別の会話', '配列の会話', '回答済みの会話13', '回答済みの会話10']);
       expect(find.text('1件未対応'), findsOneWidget);
       expect(find.text('移動後も表示される回答'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'unanswered dots survive reading and failed replies and clear after success',
+    'one conversation shows complete context and only the replied question loses its dot',
     (tester) async {
+      extraQuestion = true;
       final semantics = tester.ensureSemantics();
       try {
         await mount(tester);
         final cardDot = find.bySemanticsLabel(RegExp('先生未回答の質問あり'));
+        final questionDot = find.bySemanticsLabel(RegExp('この質問は先生未回答'));
         final menuDot = find.bySemanticsLabel(RegExp('学生のAI質問対応：未対応の通知あり'));
+        expect(find.text('配列の会話'), findsOneWidget);
+        expect(find.text('最初のAI質問'), findsOneWidget);
+        expect(find.text('AIの回答'), findsOneWidget);
+        expect(find.text('配列とは？'), findsOneWidget);
+        expect(find.text('新しく届いた質問'), findsOneWidget);
         expect(cardDot, findsOneWidget);
+        expect(questionDot, findsNWidgets(2));
         expect(menuDot, findsOneWidget);
-        await tester.tap(find.text('配列とは？').first);
+        await tester.tap(find.text('配列の会話'));
         await tester.pumpAndSettle();
-        expect(cardDot, findsOneWidget); // Opening is not answering.
+        expect(cardDot, findsOneWidget);
         failReply = true;
         await tester.enterText(find.byType(TextField), '回答');
         await tester.tap(find.text('学生へ回答'));
         await tester.pumpAndSettle();
+        expect(questionDot, findsNWidgets(2));
         expect(cardDot, findsOneWidget);
-        expect(menuDot, findsOneWidget);
         failReply = false;
         await tester.tap(find.text('学生へ回答'));
         await tester.pumpAndSettle();
+        expect(replies.single['questionId'], 11);
+        expect(questionDot, findsOneWidget);
+        expect(cardDot, findsOneWidget);
+        expect(menuDot, findsOneWidget);
+        expect(find.text('1件未対応'), findsOneWidget);
+        final second = find.byKey(const ValueKey('teacher-ai-question-12'));
+        await tester.ensureVisible(
+          find.descendant(of: second, matching: find.text('この質問に回答')),
+        );
+        await tester.tap(
+          find.descendant(of: second, matching: find.text('この質問に回答')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '二つ目の回答');
+        await tester.tap(find.text('学生へ回答'));
+        await tester.pumpAndSettle();
+        expect(replies.last['questionId'], 12);
+        expect(questionDot, findsNothing);
         expect(cardDot, findsNothing);
         expect(menuDot, findsNothing);
+        expect(find.text('0件未対応'), findsOneWidget);
+        expect(find.text('二つ目の回答'), findsOneWidget);
       } finally {
         semantics.dispose();
       }
@@ -315,7 +388,18 @@ void main() {
           tester.widget<TextField>(find.byType(TextField)).controller!.text,
           '書きかけの回答',
         );
-        expect(find.text('cheng の質問'), findsOneWidget);
+        expect(find.text('cheng · 配列の会話'), findsOneWidget);
+        expect(find.text('xu'), findsNothing);
+        newAiContext = true;
+        SchoolChatRealtime.instance.receiveFrameForTesting(
+          jsonEncode({
+            'type': 'school-ai-question-changed',
+            'content': {'questionId': 15},
+          }),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('新しいAI回答'), findsOneWidget);
+        expect(find.text('1件未対応'), findsOneWidget);
         // Another teacher can answer while this page is open too.
         extraQuestion = false;
         SchoolChatRealtime.instance.receiveFrameForTesting(

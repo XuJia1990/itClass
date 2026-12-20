@@ -1991,12 +1991,7 @@ TeacherRequest _teacherRequestFromJson(Map<String, dynamic> json) {
     ),
     category: _asString(json['classroomName'], fallback: 'AI質問'),
     question: _asString(json['questionContent']),
-    aiAnswer: _asString(
-      json['aiAnswer'],
-      fallback: _asInt(json['status']) == 10
-          ? _asString(json['effectiveAnswer'])
-          : '',
-    ),
+    aiAnswer: _studentVisibleAiHistoryAnswer(json, replies),
     waitingForTeacher: _asInt(json['status']) == 20,
     teacherAnswer: teacherAnswer.isEmpty ? null : teacherAnswer,
     teacherReplies: replies,
@@ -2156,21 +2151,25 @@ List<ChatMessage> _teacherRepliesFromJson(Map<String, dynamic> json) {
 List<ChatMessage> chatMessagesFromAiQuestionJson(Map<String, dynamic> json) {
   final question = _asString(json['questionContent']);
   final teacherReplies = _teacherRepliesFromJson(json);
-  if (_asInt(json['status']) == 20 && teacherReplies.isEmpty) {
-    return [
-      if (question.isNotEmpty) ChatMessage.student(question),
-      ChatMessage.ai(aiAnswerPendingTeacherMessage),
-    ];
-  }
-  final aiAnswer = _asString(json['aiAnswer']);
-  final legacyAnswer = _asString(json['effectiveAnswer']);
+  final aiAnswer = _studentVisibleAiHistoryAnswer(json, teacherReplies);
   return [
     if (question.isNotEmpty) ChatMessage.student(question),
     if (aiAnswer.isNotEmpty) ChatMessage.ai(aiAnswer),
     ...teacherReplies,
-    if (aiAnswer.isEmpty && teacherReplies.isEmpty && legacyAnswer.isNotEmpty)
-      ChatMessage.ai(legacyAnswer),
   ];
+}
+
+String _studentVisibleAiHistoryAnswer(
+  Map<String, dynamic> json,
+  List<ChatMessage> teacherReplies,
+) {
+  final waiting = _asInt(json['status']) == 20;
+  if (waiting && teacherReplies.isEmpty) return aiAnswerPendingTeacherMessage;
+  // Older teacher history responses included the model's unpublished draft.
+  if (waiting || _asString(json['aiErrorMessage']).trim().isNotEmpty) return '';
+  final answer = _asString(json['aiAnswer']);
+  if (answer.isNotEmpty) return answer;
+  return teacherReplies.isEmpty ? _asString(json['effectiveAnswer']) : '';
 }
 
 const aiAnswerPendingTeacherMessage = 'ご質問を先生にお伝えします。回答まで、しばらくお待ちください。';

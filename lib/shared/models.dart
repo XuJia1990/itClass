@@ -426,6 +426,7 @@ class TeacherRequest {
 
   TeacherRequest copyWith({
     bool? waitingForTeacher,
+    String? aiAnswer,
     String? teacherAnswer,
     List<ChatMessage>? teacherReplies,
   }) {
@@ -436,7 +437,7 @@ class TeacherRequest {
       student: student,
       category: category,
       question: question,
-      aiAnswer: aiAnswer,
+      aiAnswer: aiAnswer ?? this.aiAnswer,
       waitingForTeacher: waitingForTeacher ?? this.waitingForTeacher,
       teacherAnswer: teacherAnswer ?? this.teacherAnswer,
       teacherReplies: teacherReplies ?? this.teacherReplies,

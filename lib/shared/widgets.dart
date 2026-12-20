@@ -2704,13 +2704,9 @@ class _TeacherAiConversationWorkspace extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (question.aiAnswer.isNotEmpty || question.waitingForTeacher)
+                if (question.aiAnswer.isNotEmpty)
                   _MessageBubble(
-                    message: ChatMessage.ai(
-                      question.aiAnswer.isEmpty
-                          ? aiAnswerPendingTeacherMessage
-                          : question.aiAnswer,
-                    ),
+                    message: ChatMessage.ai(question.aiAnswer),
                     viewer: MessageAuthor.teacher,
                   ),
                 for (final reply in question.teacherReplies)

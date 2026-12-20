@@ -20,6 +20,7 @@ void main() {
   late ItClassApi originalApi;
   late AuthSession? originalSession;
   final replies = <Map<String, Object>>[];
+  final deletedConversations = <int>{};
   late List<http.Request> requests;
   var failHistory = false;
   var failReplyRefresh = false;
@@ -46,6 +47,8 @@ void main() {
       'studentNickname': 'cheng',
       'questionContent': content,
       'status': answers.isEmpty ? 20 : 30,
+      'aiAnswer': '未公開のAI草稿$id',
+      'aiErrorMessage': '講師の確認が必要',
       'teacherAnswer': answers.lastOrNull?['answer'],
       'teacherReplies': answers,
     };
@@ -65,6 +68,7 @@ void main() {
         ...question(id: 8, content: '最初のAI質問'),
         'status': 10,
         'aiAnswer': 'AIの回答',
+        'aiErrorMessage': null,
       },
       question(),
       if (extraQuestion) question(id: 12, content: '新しく届いた質問'),
@@ -73,6 +77,7 @@ void main() {
           ...question(id: 15, content: '新しいAI質問'),
           'status': 10,
           'aiAnswer': '新しいAI回答',
+          'aiErrorMessage': null,
         },
     ],
     14 => [question(id: 14, conversation: 14, content: '別の質問')],
@@ -115,6 +120,7 @@ void main() {
     originalApi = ItClassApi.instance;
     originalSession = ItClassSession.current;
     replies.clear();
+    deletedConversations.clear();
     requests = [];
     failHistory = false;
     failReplyRefresh = false;
@@ -151,10 +157,13 @@ void main() {
             conversation(9),
             if (otherPendingConversation) conversation(14),
             if (includeAnsweredQuestions) conversation(10),
-          ];
+          ].where((row) => !deletedConversations.contains(row['id'])).toList();
           return envelope({'list': rows, 'total': rows.length});
         case '/app-api/school/ai-teacher/conversation/questions':
           final id = int.parse(request.url.queryParameters['conversationId']!);
+          if (deletedConversations.contains(id)) {
+            return envelope(null, code: 1040012004);
+          }
           final failed = failReplyRefresh && replies.isNotEmpty;
           return envelope(failed ? null : history(id), code: failed ? 500 : 0);
         case '/app-api/school/ai-teacher/question/reply':
@@ -309,6 +318,8 @@ void main() {
         expect(find.text('配列の会話'), findsOneWidget);
         expect(find.text('最初のAI質問'), findsOneWidget);
         expect(find.text('AIの回答'), findsOneWidget);
+        expect(find.text(aiAnswerPendingTeacherMessage), findsNWidgets(2));
+        expect(find.textContaining('未公開のAI草稿'), findsNothing);
         expect(find.text('配列とは？'), findsOneWidget);
         expect(find.text('新しく届いた質問'), findsOneWidget);
         expect(cardDot, findsOneWidget);
@@ -327,6 +338,8 @@ void main() {
         await tester.tap(find.text('学生へ回答'));
         await tester.pumpAndSettle();
         expect(replies.single['questionId'], 11);
+        expect(find.text(aiAnswerPendingTeacherMessage), findsOneWidget);
+        expect(find.textContaining('未公開のAI草稿'), findsNothing);
         expect(questionDot, findsOneWidget);
         expect(cardDot, findsOneWidget);
         expect(menuDot, findsOneWidget);
@@ -348,6 +361,42 @@ void main() {
         expect(menuDot, findsNothing);
         expect(find.text('0件未対応'), findsOneWidget);
         expect(find.text('二つ目の回答'), findsOneWidget);
+        expect(find.text(aiAnswerPendingTeacherMessage), findsNothing);
+        expect(find.text('AIの回答'), findsOneWidget);
+        expect(find.textContaining('未公開のAI草稿'), findsNothing);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'student deletion removes the selected teacher conversation and its notification',
+    (tester) async {
+      otherPendingConversation = true;
+      extraQuestion = true;
+      final semantics = tester.ensureSemantics();
+      try {
+        await mount(tester);
+        await tester.tap(find.text('配列の会話'));
+        await tester.pumpAndSettle();
+        expect(find.text('3件未対応'), findsOneWidget);
+        expect(find.text('配列とは？'), findsOneWidget);
+        deletedConversations.add(9);
+        SchoolChatRealtime.instance.receiveFrameForTesting(
+          jsonEncode({
+            'type': 'school-ai-question-changed',
+            'content': {'conversationId': 9},
+          }),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('配列の会話'), findsNothing);
+        expect(find.text('配列とは？'), findsNothing);
+        expect(find.text('新しく届いた質問'), findsNothing);
+        expect(find.text('別の質問'), findsOneWidget);
+        expect(find.text('1件未対応'), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('先生未回答の質問あり')), findsOneWidget);
+        expect(replies, isEmpty);
       } finally {
         semantics.dispose();
       }

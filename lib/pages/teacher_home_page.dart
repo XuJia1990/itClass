@@ -459,9 +459,18 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
       });
     } catch (error) {
       if (mounted && generation == _aiHistoryGeneration) {
-        setState(
-          () => _aiHistoryError = '会話履歴を更新できませんでした：${userFacingError(error)}',
-        );
+        if (_aiConversationUnavailable(error)) {
+          setState(() {
+            _aiConversations.removeWhere((item) => item.id == conversationId);
+            _setAiConversation(_aiConversations.firstOrNull?.id);
+          });
+          final next = _selectedAiConversationId;
+          if (next != null) await _loadAiHistory(next);
+        } else {
+          setState(
+            () => _aiHistoryError = '会話履歴を更新できませんでした：${userFacingError(error)}',
+          );
+        }
       }
     } finally {
       if (mounted && generation == _aiHistoryGeneration) {
@@ -469,6 +478,10 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
       }
     }
   }
+
+  bool _aiConversationUnavailable(Object error) =>
+      error is ApiException &&
+      (error.code == 1040012002 || error.code == 1040012004);
 
   Future<void> _answerRequest() async {
     final text = _replyInput.text.trim();
@@ -498,6 +511,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
         if (index >= 0) {
           _requests[index] = _requests[index].copyWith(
             waitingForTeacher: false,
+            aiAnswer: request.waitingForTeacher ? '' : null,
             teacherAnswer: text,
             teacherReplies: [
               ..._requests[index].teacherReplies,
@@ -523,6 +537,7 @@ class _TeacherHomePageState extends State<TeacherHomePage> {
     } catch (error) {
       if (!mounted) return;
       _showAiReplyNotice('回答を保存できませんでした：${userFacingError(error)}');
+      if (_aiConversationUnavailable(error)) _questionsReloadQueued = true;
     } finally {
       if (mounted) setState(() => _replySending = false);
     }

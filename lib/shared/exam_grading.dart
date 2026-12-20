@@ -460,9 +460,10 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
   );
   Widget _answer(int index) {
     final answer = _answers[index];
+    final content = _asString(answer['questionContent']);
     final title = _examQuestionDisplayTitle(
       _asString(answer['questionTitle']),
-      _asString(answer['questionContent']),
+      content,
     );
     final id = _asInt(answer['id'])!;
     final pending = _scores.containsKey(id);
@@ -472,11 +473,11 @@ class _GradeAttemptDialogState extends State<_GradeAttemptDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          SelectableText(
             '第${index + 1}問 · $title',
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          SelectableText('${answer['questionContent'] ?? ''}'),
+          if (title != content) SelectableText(content),
           const SizedBox(height: 8),
           Text('学生の回答', style: Theme.of(context).textTheme.labelLarge),
           SelectableText('${answer['answerContent'] ?? ''}'),

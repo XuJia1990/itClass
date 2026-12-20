@@ -607,14 +607,21 @@ void main() {
     expect((jsonDecode(last('/exam/save').body) as Map)['title'], fullTitle);
   });
 
-  testWidgets('teacher trial uses question text for legacy generated titles', (
+  testWidgets('teacher trial displays manual question content only once', (
     tester,
   ) async {
     examStatus = 10;
     examTitle = 'Flutter入門 01：講義資料 テスト3回';
+    final longContent = '${List.filled(100, 'c').join()}\n次の行も全文表示する';
     examQuestions = [
       {'id': 71, 'questionTitle': '$examTitle 第1問', 'questionContent': 'aaaa'},
       {'id': 72, 'questionTitle': 'bbbb', 'questionContent': 'bbbb'},
+      {
+        'id': 73,
+        'questionTitle': longContent.substring(0, 80),
+        'questionContent': longContent,
+      },
+      {'id': 74, 'questionTitle': 'Flutterの基本', 'questionContent': 'Widgetとは？'},
     ];
     await mount(tester, 1280);
     await selectType(tester, 'テスト作成', 1280);
@@ -622,8 +629,17 @@ void main() {
     await tap(tester, find.byTooltip('試しに受験'));
     expect(find.text('第1問 · aaaa'), findsOneWidget);
     expect(find.text('第2問 · bbbb'), findsOneWidget);
+    expect(find.text('aaaa'), findsNothing);
+    expect(find.text('bbbb'), findsNothing);
     expect(find.textContaining('$examTitle 第1問'), findsNothing);
     expect(find.text('A. a'), findsWidgets);
+    await reveal(tester, find.text('第3問 · $longContent'));
+    expect(find.text('第3問 · $longContent'), findsOneWidget);
+    expect(find.text('第3問 · ${longContent.substring(0, 80)}'), findsNothing);
+    expect(find.text(longContent), findsNothing);
+    await reveal(tester, find.text('第4問 · Flutterの基本'));
+    expect(find.text('第4問 · Flutterの基本'), findsOneWidget);
+    expect(find.text('Widgetとは？'), findsOneWidget);
   });
 
   testWidgets('removes a selected question from the existing exam', (

@@ -2533,9 +2533,13 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
 
   Widget _questionCard(int index) {
     final question = widget.questions[index];
-    final title = _examDisplayTitle(
-      _examQuestionDisplayTitle(question.topic, question.question),
+    final questionTitle = _examQuestionDisplayTitle(
+      question.topic,
+      question.question,
     );
+    final title = questionTitle == question.question
+        ? questionTitle
+        : _examDisplayTitle(questionTitle);
     final answer = widget.answers[index] ?? '';
     final selected = _selectedKeys(answer);
     final feedback = widget.result?.answerFor(question.paperQuestionId);
@@ -2545,12 +2549,14 @@ class _StudentExamWorkspaceState extends State<_StudentExamWorkspace> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            SelectableText(
               '第${index + 1}問 · $title',
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 10),
-            SelectableText(question.question),
+            if (title != question.question) ...[
+              const SizedBox(height: 10),
+              SelectableText(question.question),
+            ],
             const SizedBox(height: 14),
             if (question.options.isNotEmpty)
               for (var option = 0; option < question.options.length; option++)

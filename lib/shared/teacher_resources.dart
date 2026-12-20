@@ -1250,6 +1250,7 @@ class _TeacherExamQuestionListState extends State<_TeacherExamQuestionList> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('この問題を削除しますか？'),
+        scrollable: true,
         content: Text('「$title」は新しい受験に出題されなくなります。作成済みの答案には残ります。'),
         actions: [
           TextButton(

@@ -29,7 +29,7 @@ void main() {
         'questionId': id,
         'type': 1,
         'score': 5,
-        'title': '第08回：問題$id',
+        'title': id == 2 ? '問題文2' : '第08回：問題$id',
         'content': '問題文$id',
         'savedAnswer': attempts[attemptId]?[id],
         'options': [
@@ -228,6 +228,8 @@ void main() {
     (t) async {
       await mount(t);
       expect(find.text('第1問 · 問題1'), findsOneWidget);
+      expect(find.text('第2問 · 問題文2'), findsOneWidget);
+      expect(find.text('問題文2'), findsNothing);
       await complete(t);
       expectHistory(t);
       expect(
@@ -241,6 +243,8 @@ void main() {
       await tap(t, find.text('成績履歴').first);
       await tap(t, find.byTooltip('採点結果を表示'));
       expectHistory(t);
+      expect(find.text('第2問 · 問題文2'), findsOneWidget);
+      expect(find.text('問題文2'), findsNothing);
       expect(find.text('参考回答：A'), findsWidgets);
       await tap(t, find.text('受験する'));
       await tap(t, find.text('テスト開始'));

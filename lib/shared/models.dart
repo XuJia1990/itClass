@@ -259,12 +259,16 @@ class MemberProfile {
 String _examQuestionTitleFromContent(String content) =>
     String.fromCharCodes(content.trim().split('\n').first.runes.take(80));
 
-// Older manually created questions used the exam name plus a question number.
+// A title derived from the question text is displayed as the full question.
 String _examQuestionDisplayTitle(String title, String content) {
-  if (title.trim().isEmpty ||
-      RegExp(r'^.+ 第[1-9][0-9]*問$').hasMatch(title.trim())) {
-    final questionTitle = _examQuestionTitleFromContent(content);
-    if (questionTitle.isNotEmpty) return questionTitle;
+  final label = title.trim();
+  if (content.trim().isNotEmpty &&
+      (label.isEmpty ||
+          label == content.trim() ||
+          label == _examQuestionTitleFromContent(content).trim() ||
+          // Older manual questions used the exam name plus a question number.
+          RegExp(r'^.+ 第[1-9][0-9]*問$').hasMatch(label))) {
+    return content;
   }
   return title;
 }
